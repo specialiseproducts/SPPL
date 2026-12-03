@@ -168,8 +168,8 @@ export default function ExpenseMonthlyPreviewModal({
                       <TableHead className="whitespace-nowrap">Purpose</TableHead>
                       <TableHead className="whitespace-nowrap">From</TableHead>
                       <TableHead className="whitespace-nowrap">To</TableHead>
-                      <TableHead className="whitespace-nowrap">Bill Number</TableHead>
-                      <TableHead className="whitespace-nowrap">Company GSTIN</TableHead>
+                      <TableHead className="whitespace-nowrap">Invoice Number</TableHead>
+                      <TableHead className="whitespace-nowrap">Company's GSTIN added in the Invoice</TableHead>
                       <TableHead className="whitespace-nowrap text-right">Amount</TableHead>
                     </TableRow>
                   </TableHeader>

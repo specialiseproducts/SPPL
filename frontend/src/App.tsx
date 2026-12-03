@@ -13,6 +13,7 @@ import AuditExpenseDetailPage from './components/expenses/AuditExpenseDetailPage
 import MyExpenseEditPage from './components/expenses/MyExpenseEditPage';
 import { getAuditExpenseIdFromPath } from './utils/auditExpenseNavigation';
 import { getMyExpenseEditIdFromPath, isMyExpenseCreateReviewPath } from './utils/myExpenseNavigation';
+import { confirmLeaveAttendanceIfNeeded } from './utils/attendanceUnsavedGuard';
 
 export type UserRole = 'Developer' | 'Admin' | 'Super Admin' | 'User' | 'Accountant' | 'None';
 
@@ -75,20 +76,30 @@ export default function App() {
   };
 
   const handleModuleSelect = (moduleId: string) => {
-    setSelectedModule(moduleId);
-    try { localStorage.setItem('sppl_selected_module', moduleId); } catch {}
+    if (moduleId === selectedModule) return;
+    void confirmLeaveAttendanceIfNeeded().then((ok) => {
+      if (!ok) return;
+      setSelectedModule(moduleId);
+      try { localStorage.setItem('sppl_selected_module', moduleId); } catch {}
+    });
   };
 
   const handleBackToDashboard = () => {
-    setSelectedModule(null);
-    setSelectedEmployeeProfile(null);
-    try { localStorage.removeItem('sppl_selected_module'); } catch {}
+    void confirmLeaveAttendanceIfNeeded().then((ok) => {
+      if (!ok) return;
+      setSelectedModule(null);
+      setSelectedEmployeeProfile(null);
+      try { localStorage.removeItem('sppl_selected_module'); } catch {}
+    });
   };
 
   const handleProfileOpen = () => {
-    setSelectedEmployeeProfile(null);
-    setSelectedModule('profile');
-    try { localStorage.setItem('sppl_selected_module', 'profile'); } catch {}
+    void confirmLeaveAttendanceIfNeeded().then((ok) => {
+      if (!ok) return;
+      setSelectedEmployeeProfile(null);
+      setSelectedModule('profile');
+      try { localStorage.setItem('sppl_selected_module', 'profile'); } catch {}
+    });
   };
 
   const handleEmployeeProfileOpen = (employee: UserMaster) => {

@@ -160,23 +160,27 @@ export function canManagePayrollTeamMappings(role: string) {
   return isSuperAdmin(r) || isDeveloper(r);
 }
 
-export type PayrollTabId = 'my-calendar' | 'team-calendar' | 'payroll-team';
+export type PayrollTabId =
+  | 'my-calendar'
+  | 'team-calendar'
+  | 'attendance'
+  | 'payroll-team';
 
 /**
  * Role-wise Payroll tab visibility based on the Payroll module access role
  * (`getEffectiveRole('payroll', …)`), not the global application role.
  *
  * - User: My Calendar only
- * - Admin: My Calendar + Team Calendar
- * - Super Admin / Developer: My Calendar + Team Calendar + Payroll Team
+ * - Admin: My Calendar + Team Calendar + Attendance
+ * - Super Admin / Developer: My Calendar + Team Calendar + Attendance + Payroll Team
  */
 export function getPayrollVisibleTabs(role: string): PayrollTabId[] {
   const r = normalizeRole(role);
   if (isSuperAdmin(r) || isDeveloper(r)) {
-    return ['my-calendar', 'team-calendar', 'payroll-team'];
+    return ['my-calendar', 'team-calendar', 'attendance', 'payroll-team'];
   }
   if (isAdmin(r)) {
-    return ['my-calendar', 'team-calendar'];
+    return ['my-calendar', 'team-calendar', 'attendance'];
   }
   return ['my-calendar'];
 }

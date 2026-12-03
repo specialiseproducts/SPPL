@@ -32,9 +32,9 @@ export function ExpenseDetailsViewFields({ expense }: { expense: ExpenseRecord }
     <>
       <ExpenseReadField label="Employee Name" value={expense.employeeName} />
       <ExpenseReadField label="Date" value={expense.date} />
-      <ExpenseReadField label="Bill Number" value={expense.billNumber} />
+      <ExpenseReadField label="Invoice Number" value={expense.billNumber} />
       {expense.companyGstIn === 'Yes' || expense.companyGstIn === 'No' ? (
-        <ExpenseReadField label="Did you give Company GSTIN?" value={expense.companyGstIn} />
+        <ExpenseReadField label="Company's GSTIN added in the Invoice" value={expense.companyGstIn} />
       ) : null}
       <ExpenseReadField
         label={

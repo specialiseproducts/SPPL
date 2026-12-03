@@ -386,6 +386,50 @@ export default function MyExpenseEditPage(props: MyExpenseEditPageProps) {
               enabled={!saving}
               currentUserName={currentUserName}
               onSubmit={(updated) => void handleSave(updated)}
+              onSupportingFileChange={(file) => {
+                if (objectPreviewUrl) {
+                  URL.revokeObjectURL(objectPreviewUrl);
+                  setObjectPreviewUrl(null);
+                }
+                if (!file) {
+                  // Revert to existing attached document preview when replacement cleared.
+                  const existing = documents[0];
+                  if (existing?.fileUrl && mode === 'edit') {
+                    setPreviewFileName(existing.fileName || 'document');
+                    setPreviewPhase('loading');
+                    void resolveDocumentPreviewUrl(existing.fileUrl, expenseId)
+                      .then((preview) => {
+                        setPreviewUrl(preview);
+                        setPreviewPhase('ready');
+                      })
+                      .catch(() => {
+                        setPreviewPhase('preview_failed');
+                        setPreviewUrl(null);
+                      });
+                    return;
+                  }
+                  if (detailExpense?.selectedFile) {
+                    const localUrl = URL.createObjectURL(detailExpense.selectedFile);
+                    setObjectPreviewUrl(localUrl);
+                    setPreviewUrl(localUrl);
+                    setPreviewFileName(detailExpense.selectedFile.name);
+                    setPreviewPhase('ready');
+                    return;
+                  }
+                  setPreviewUrl(null);
+                  setPreviewFileName('');
+                  setPreviewPhase('no_attachment');
+                  return;
+                }
+                const localUrl = URL.createObjectURL(file);
+                setObjectPreviewUrl(localUrl);
+                setPreviewUrl(localUrl);
+                setPreviewFileName(file.name);
+                setPreviewPhase('ready');
+                setDetailExpense((prev) =>
+                  prev ? { ...prev, selectedFile: file, supportingDocument: 'Yes' } : prev,
+                );
+              }}
             />
           ) : (
             <p className="text-sm text-muted-foreground">Expense could not be loaded.</p>

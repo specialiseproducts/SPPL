@@ -20,6 +20,10 @@ export const GSI_NAMES = {
   PAYROLL_MANAGER_CODE: 'GSI_ManagerCode',
   /** Payroll leave requests by employee. */
   PAYROLL_LEAVE_EMPLOYEE_CODE: 'GSI_EmployeeCode',
+  /** Payroll attendance days by employee + date. */
+  PAYROLL_ATTENDANCE_EMPLOYEE_DATE: 'GSI_EmployeeDate',
+  /** Payroll attendance days by manager-month scope. */
+  PAYROLL_ATTENDANCE_MANAGER_MONTH: 'GSI_ManagerMonth',
   DAILY_PLANNER_EMPLOYEE_PLANNING: 'GSI_EmployeePlanning',
   /** Managed Daily Planner projects list (HASH managedListKey = "MANAGED"). */
   DAILY_PLANNER_PROJECTS_MANAGED: 'GSI_ManagedList',
@@ -185,6 +189,48 @@ export const TABLE_GSI_DEFINITIONS = {
       {
         IndexName: GSI_NAMES.PAYROLL_LEAVE_EMPLOYEE_CODE,
         KeySchema: [{ AttributeName: 'employeeCode', KeyType: 'HASH' }],
+        Projection: { ProjectionType: 'ALL' },
+      },
+    ],
+  },
+  /**
+   * Payroll attendance month batch (import + finalization header).
+   * PK monthRecordId = managerCode#YYYY-MM (idempotent per reporting person/month).
+   */
+  PayrollAttendanceMonths: {
+    tableEnv: 'DYNAMODB_TABLE_PAYROLL_ATTENDANCE_MONTHS',
+    defaultName: 'PayrollAttendanceMonths',
+    attributeDefinitions: [{ AttributeName: 'monthRecordId', AttributeType: 'S' }],
+    globalSecondaryIndexes: [],
+  },
+  /**
+   * Payroll attendance day rows (one employee + date under a reporting-person month).
+   */
+  PayrollAttendanceDays: {
+    tableEnv: 'DYNAMODB_TABLE_PAYROLL_ATTENDANCE_DAYS',
+    defaultName: 'PayrollAttendanceDays',
+    attributeDefinitions: [
+      { AttributeName: 'attendanceId', AttributeType: 'S' },
+      { AttributeName: 'employeeCode', AttributeType: 'S' },
+      { AttributeName: 'attendanceDate', AttributeType: 'S' },
+      { AttributeName: 'managerMonthKey', AttributeType: 'S' },
+      { AttributeName: 'employeeDateKey', AttributeType: 'S' },
+    ],
+    globalSecondaryIndexes: [
+      {
+        IndexName: GSI_NAMES.PAYROLL_ATTENDANCE_EMPLOYEE_DATE,
+        KeySchema: [
+          { AttributeName: 'employeeCode', KeyType: 'HASH' },
+          { AttributeName: 'attendanceDate', KeyType: 'RANGE' },
+        ],
+        Projection: { ProjectionType: 'ALL' },
+      },
+      {
+        IndexName: GSI_NAMES.PAYROLL_ATTENDANCE_MANAGER_MONTH,
+        KeySchema: [
+          { AttributeName: 'managerMonthKey', KeyType: 'HASH' },
+          { AttributeName: 'employeeDateKey', KeyType: 'RANGE' },
+        ],
         Projection: { ProjectionType: 'ALL' },
       },
     ],

@@ -436,10 +436,10 @@ export default function AuditExpenseDetailPage({ expenseId }: AuditExpenseDetail
         >
           <ReadField label="Employee Name" value={detailExpense?.employeeName} />
           <ReadField label="Date" value={detailExpense?.date} />
-          <ReadField label="Bill Number" value={detailExpense?.billNumber} />
+          <ReadField label="Invoice Number" value={detailExpense?.billNumber} />
           {detailExpense?.companyGstIn === 'Yes' || detailExpense?.companyGstIn === 'No' ? (
             <ReadField
-              label="Did you give Company GSTIN?"
+              label="Company's GSTIN added in the Invoice"
               value={detailExpense.companyGstIn}
             />
           ) : null}

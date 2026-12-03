@@ -136,6 +136,29 @@ function expenseDateSortKey(iso: string | undefined): number {
   return Number.isNaN(t) ? Number.POSITIVE_INFINITY : t;
 }
 
+/** Epoch ms for My Expenses table sort; invalid/missing → -Infinity so they sink when sorting desc. */
+function expenseDateMsForDesc(iso: string | undefined): number {
+  if (!iso || String(iso).trim() === '') return Number.NEGATIVE_INFINITY;
+  const t = new Date(iso).getTime();
+  return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
+}
+
+/**
+ * My Expenses table: expense date descending (latest first).
+ * Same date → createdAt desc, then expenseId desc for a stable order.
+ */
+function sortMyExpensesByDateDesc(rows: ExpenseRecord[]): ExpenseRecord[] {
+  return [...rows].sort((a, b) => {
+    const dateA = expenseDateMsForDesc(a.date);
+    const dateB = expenseDateMsForDesc(b.date);
+    if (dateA !== dateB) return dateB - dateA;
+    const createdA = expenseDateMsForDesc(a.createdAt);
+    const createdB = expenseDateMsForDesc(b.createdAt);
+    if (createdA !== createdB) return createdB - createdA;
+    return String(b.expenseId || '').localeCompare(String(a.expenseId || ''));
+  });
+}
+
 /** Copy + ascending date order for export; same-date rows reversed within each group. */
 function sortExpensesForExport(rows: ExpenseRecord[]): ExpenseRecord[] {
   const indexed = rows.map((row, index) => ({ row, index }));
@@ -329,7 +352,7 @@ export default function ExpensesTab({
   };
 
   const filteredExpenses = useMemo(() => {
-    return expenses.filter((expense) => {
+    const filtered = expenses.filter((expense) => {
       if (!privileged && expense.employeeName !== currentUserName) {
         return false;
       }
@@ -348,6 +371,8 @@ export default function ExpensesTab({
 
       return true;
     });
+    // Sort the full filtered set (all loaded pages) by expense date desc for the table.
+    return sortMyExpensesByDateDesc(filtered);
   }, [
     expenses,
     privileged,

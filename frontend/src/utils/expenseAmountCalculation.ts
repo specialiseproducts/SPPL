@@ -5,6 +5,8 @@
  * Future: city/surge, caps, employee policies — extend here and the backend module together.
  */
 
+import { resolveTransportSubCategoryAlias } from '../constants/expenseSubCategories';
+
 function isTransportLikeHead(expenseHead: string): boolean {
   const head = String(expenseHead || '').trim();
   return head === 'Travel' || head === 'Transport';
@@ -16,25 +18,22 @@ export function isTravelCarOrBike(expenseHead: string, subCategory?: string): bo
 }
 
 /**
- * Ticket modes sharing PNR + From/To form.
- * Legacy Travel: Flight / Bus / Taxi / Train
- * New Transport: Flight / Bus Ticket / Taxi / Train Ticket
+ * Ticket modes sharing From/To form (PNR is separate — see isTravelTicketWithPnr).
+ * Supports Bus/Train and historical Bus Ticket/Train Ticket labels.
  */
 export function isTravelTicketTransport(expenseHead: string, subCategory?: string): boolean {
   const head = String(expenseHead || '').trim();
-  const sub = String(subCategory ?? '').trim();
-  if (head === 'Travel') {
-    return sub === 'Flight' || sub === 'Bus' || sub === 'Taxi' || sub === 'Train';
-  }
-  if (head === 'Transport') {
-    return (
-      sub === 'Flight' ||
-      sub === 'Bus Ticket' ||
-      sub === 'Taxi' ||
-      sub === 'Train Ticket'
-    );
-  }
-  return false;
+  const sub = resolveTransportSubCategoryAlias(String(subCategory ?? '').trim());
+  if (head !== 'Travel' && head !== 'Transport') return false;
+  return sub === 'Flight' || sub === 'Bus' || sub === 'Taxi' || sub === 'Train';
+}
+
+/** PNR required only for Flight and Train (not Taxi / Auto / Bus). */
+export function isTravelTicketWithPnr(expenseHead: string, subCategory?: string): boolean {
+  const head = String(expenseHead || '').trim();
+  const sub = resolveTransportSubCategoryAlias(String(subCategory ?? '').trim());
+  if (head !== 'Travel' && head !== 'Transport') return false;
+  return sub === 'Flight' || sub === 'Train';
 }
 
 export function isHotelBookingSelf(expenseHead: string, subCategory?: string): boolean {

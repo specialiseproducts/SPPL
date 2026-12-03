@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CheckIcon, ChevronDownIcon } from 'lucide-react';
 import { Label } from '../ui/label';
+import '../../styles/expenseCreateForm.css';
 import { cn } from '../ui/utils';
 import {
   normalizeDropdownValue,
@@ -39,6 +40,8 @@ export interface ExpenseSearchableComboboxProps {
   placeholder?: string;
   disabled?: boolean;
   emptyMessage?: string;
+  /** stacked = label above (default); inline = label left of input */
+  layout?: 'stacked' | 'inline';
 }
 
 export function ExpenseSearchableCombobox({
@@ -50,6 +53,7 @@ export function ExpenseSearchableCombobox({
   placeholder = 'Search or type…',
   disabled = false,
   emptyMessage = 'No matching options. Press Enter to use new value.',
+  layout = 'stacked',
 }: ExpenseSearchableComboboxProps) {
   const reactId = useId();
   const inputId = id || `escb-${reactId.replace(/:/g, '')}`;
@@ -212,11 +216,20 @@ export function ExpenseSearchableCombobox({
   };
 
   const displayValue = open ? query : value;
+  const inline = layout === 'inline';
 
   return (
-    <div className="space-y-2" ref={rootRef}>
-      <Label htmlFor={inputId}>{label}</Label>
-      <div className="relative w-full">
+    <div
+      className={cn(inline ? 'expense-create-field-row' : 'space-y-2')}
+      ref={rootRef}
+    >
+      <Label
+        htmlFor={inputId}
+        className={cn(inline ? 'expense-create-field-label' : undefined)}
+      >
+        {label}
+      </Label>
+      <div className={cn('relative w-full', inline && 'expense-create-field-control')}>
         <input
           ref={inputRef}
           id={inputId}

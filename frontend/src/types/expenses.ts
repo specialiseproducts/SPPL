@@ -73,7 +73,7 @@ export type ExpenseEditRequestType =
   | 'City'
   | 'Purpose'
   | 'Service Provider'
-  | 'Bill Number';
+  | 'Invoice Number';
 
 export interface ExpenseEditRequest {
   requestId: string;

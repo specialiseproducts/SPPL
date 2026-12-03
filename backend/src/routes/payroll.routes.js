@@ -31,4 +31,18 @@ router.delete('/leave-requests/:id', PayrollController.deleteLeaveRequest);
 router.post('/leave-requests/:id/approve', PayrollController.approveLeaveRequest);
 router.post('/leave-requests/:id/reject', PayrollController.rejectLeaveRequest);
 
+router.post('/attendance/import', PayrollController.importAttendanceMonth);
+router.get('/attendance/month', PayrollController.getAttendanceMonth);
+router.get(
+  '/attendance/month/:employeeCode',
+  PayrollController.getAttendanceEmployeeMonth,
+);
+router.put('/attendance/days/:id', PayrollController.updateAttendanceDay);
+router.post('/attendance/draft', PayrollController.saveAttendanceDraft);
+router.post('/attendance/finalize', PayrollController.finalizeAttendanceMonth);
+router.get(
+  '/attendance/finalized/:employeeCode',
+  PayrollController.listFinalizedAttendanceForTeamCalendar,
+);
+
 export default router;

@@ -12,6 +12,8 @@ const POLL_INTERVAL_MS = 5000;
 const PAYROLL_DEFS = [
   TABLE_GSI_DEFINITIONS.PayrollTeamMappings,
   TABLE_GSI_DEFINITIONS.PayrollLeaveRequests,
+  TABLE_GSI_DEFINITIONS.PayrollAttendanceMonths,
+  TABLE_GSI_DEFINITIONS.PayrollAttendanceDays,
 ];
 
 function createDynamoClient() {

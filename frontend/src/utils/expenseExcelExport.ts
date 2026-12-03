@@ -16,7 +16,10 @@ const MONTH_NAMES = [
   'December',
 ];
 
-/** Exact Excel export column labels / order — source of truth. */
+/**
+ * PDF table columns (presentation only).
+ * Currency and Fuel Type intentionally omitted from the PDF — fields remain in data/APIs.
+ */
 const EXPORT_COLUMNS = [
   'Sr. #',
   'Date',
@@ -33,24 +36,24 @@ const EXPORT_COLUMNS = [
   'Service Provider',
   'Bill Number',
   'Company GSTIN',
-  'Currency',
-  'Fuel Type',
   'Supporting Document',
   'Amount',
 ] as const;
 
 const COL_COUNT = EXPORT_COLUMNS.length;
+const AMOUNT_COL_INDEX = COL_COUNT - 1;
 const LOGO_PATH = '/sppl-expense-logo.png';
+const NOTO_SANS_PATH = '/fonts/NotoSans-Regular.ttf';
 
 /**
- * Column proportions matching the existing Excel export (content-based ~5–12 char widths).
- * Purpose / Service Provider / Bill Number get more space; travel fields stay narrow.
+ * Column proportions after removing Currency / Fuel Type.
+ * Extra width redistributed to Expense Head, Sub Category, and Bill Number.
  */
 const COL_WEIGHTS = [
   0.026, // Sr. #
   0.048, // Date
-  0.058, // Expense Head
-  0.062, // Sub Category
+  0.085, // Expense Head (widened)
+  0.09, // Sub Category (widened)
   0.05, // City
   0.1, // Purpose
   0.036, // From
@@ -60,10 +63,8 @@ const COL_WEIGHTS = [
   0.046, // Stay From
   0.046, // Stay To
   0.068, // Service Provider
-  0.07, // Bill Number
+  0.093, // Bill Number (widened)
   0.048, // Company GSTIN
-  0.04, // Currency
-  0.038, // Fuel Type
   0.05, // Supporting Document
   0.054, // Amount
 ];
@@ -102,6 +103,11 @@ function formatAmount(amount: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+}
+
+/** Domestic Amount / Total presentation: ₹ + Indian grouping (stored value unchanged). */
+function formatAmountWithRupee(amount: number): string {
+  return `₹ ${formatAmount(amount)}`;
 }
 
 function supportingDocumentLabel(expense: ExpenseRecord): string {
@@ -179,6 +185,40 @@ async function loadLogoDataUrl(): Promise<string | null> {
   }
 }
 
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+let notoSansBase64Promise: Promise<string | null> | null = null;
+
+async function loadNotoSansBase64(): Promise<string | null> {
+  if (!notoSansBase64Promise) {
+    notoSansBase64Promise = (async () => {
+      try {
+        const response = await fetch(NOTO_SANS_PATH);
+        if (!response.ok) return null;
+        return arrayBufferToBase64(await response.arrayBuffer());
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return notoSansBase64Promise;
+}
+
+function registerNotoSans(doc: jsPDF, base64: string): void {
+  doc.addFileToVFS('NotoSans-Regular.ttf', base64);
+  doc.addFont('NotoSans-Regular.ttf', 'NotoSans', 'normal');
+  // Bold glyphs fall back to the same face when Bold TTF is unavailable.
+  doc.addFont('NotoSans-Regular.ttf', 'NotoSans', 'bold');
+}
+
 function currencyLabel(currency?: string): string {
   if (currency === 'USD') return 'USD';
   if (currency === 'GBP') return 'GBP';
@@ -187,8 +227,15 @@ function currencyLabel(currency?: string): string {
   return 'INR';
 }
 
-function buildRowValues(expense: ExpenseRecord, index: number): string[] {
+function buildRowValues(
+  expense: ExpenseRecord,
+  index: number,
+  opts: { withRupee: boolean },
+): string[] {
   const amount = Number.isFinite(Number(expense.amount)) ? Number(expense.amount) : 0;
+  const amountText = opts.withRupee
+    ? formatAmountWithRupee(amount)
+    : `${currencyLabel(expense.currency)} ${formatAmount(amount)}`;
   return [
     String(index + 1),
     formatDateCell(expense.date),
@@ -205,11 +252,19 @@ function buildRowValues(expense: ExpenseRecord, index: number): string[] {
     displayCell(expense.serviceProvider),
     displayCell(expense.billNumber),
     displayCell(expense.companyGstIn),
-    currencyLabel(expense.currency),
-    displayCell(expense.fuelType),
     supportingDocumentLabel(expense),
-    formatAmount(amount),
+    amountText,
   ];
+}
+
+/** DomesticExpense_September.pdf / InternationalExpense_September.pdf */
+function buildMonthKindFileName(kind: 'Domestic' | 'International', monthLabel: string): string {
+  const month = String(monthLabel || 'Month')
+    .trim()
+    .replace(/[^\w\-]+/g, '');
+  return kind === 'Domestic'
+    ? `DomesticExpense_${month || 'Month'}.pdf`
+    : `InternationalExpense_${month || 'Month'}.pdf`;
 }
 
 function buildExportFileName(context: ExpenseExportContext, suffix?: string): string {
@@ -239,7 +294,6 @@ function downloadPdfBlob(doc: jsPDF, fileName: string) {
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = fileName.endsWith('.pdf') ? fileName : `${fileName}.pdf`;
-  // Ensure no residual .xlsx.pdf naming
   if (anchor.download.toLowerCase().includes('.xlsx.pdf')) {
     anchor.download = anchor.download.replace(/\.xlsx\.pdf$/i, '.pdf');
   }
@@ -250,18 +304,115 @@ function downloadPdfBlob(doc: jsPDF, fileName: string) {
 }
 
 export type ExpensePdfExportOptions = {
-  /** Appended to download filename, e.g. International / Domestic-TravelAllowance */
+  /** Appended to legacy download filename when `fileName` is not set */
   fileNameSuffix?: string;
+  /** Exact download filename (overrides suffix naming) */
+  fileName?: string;
   /**
    * When true and table rows use more than one currency, Total shows per-currency
    * amounts instead of a single summed figure (no FX conversion).
    */
   currencyAwareTotal?: boolean;
+  /** Prefix Amount / Total with ₹ (domestic INR exports). */
+  withRupee?: boolean;
 };
 
 /**
- * PDF export that reproduces the existing Excel expense export layout.
- * Dataset / filters / columns unchanged — layout only.
+ * Wrap at word / soft-break boundaries. Character splitting only as last resort
+ * when a single token exceeds the cell width (e.g. unbroken invoice ids).
+ */
+function wrapCellText(
+  doc: jsPDF,
+  text: string,
+  maxWidth: number,
+  fontSize: number,
+  bold: boolean,
+  fontName: string,
+): string[] {
+  doc.setFont(fontName, bold ? 'bold' : 'normal');
+  doc.setFontSize(fontSize);
+  const raw = String(text ?? '');
+  if (!raw) return [''];
+
+  const avail = Math.max(8, maxWidth);
+  const widthOf = (s: string) => doc.getTextWidth(s);
+
+  // Keep whitespace tokens so spacing between words is preserved on a line.
+  const tokens = raw.split(/(\s+)/).filter((t) => t.length > 0);
+  const lines: string[] = [];
+  let current = '';
+
+  const flush = () => {
+    if (current.length > 0) {
+      lines.push(current.replace(/\s+$/u, ''));
+      current = '';
+    }
+  };
+
+  const appendHardWrapped = (token: string) => {
+    // Prefer soft breaks at / - _ before raw character splitting.
+    const softParts = token.split(/(?<=[/\-_])/u).filter((p) => p.length > 0);
+    const parts = softParts.length > 1 ? softParts : [token];
+    for (const part of parts) {
+      if (widthOf(part) <= avail) {
+        if (!current) {
+          current = part;
+        } else if (widthOf(current + part) <= avail) {
+          current += part;
+        } else {
+          flush();
+          current = part;
+        }
+        continue;
+      }
+      flush();
+      let chunk = '';
+      for (const ch of part) {
+        const next = chunk + ch;
+        if (!chunk || widthOf(next) <= avail) {
+          chunk = next;
+        } else {
+          lines.push(chunk);
+          chunk = ch;
+        }
+      }
+      current = chunk;
+    }
+  };
+
+  for (const token of tokens) {
+    const isSpace = /^\s+$/u.test(token);
+    if (isSpace) {
+      if (!current) continue;
+      const next = current + token;
+      if (widthOf(next) <= avail) {
+        current = next;
+      } else {
+        flush();
+      }
+      continue;
+    }
+
+    if (widthOf(token) <= avail) {
+      const next = current ? current + token : token;
+      if (!current || widthOf(next) <= avail) {
+        current = next;
+      } else {
+        flush();
+        current = token;
+      }
+      continue;
+    }
+
+    appendHardWrapped(token);
+  }
+  flush();
+  return lines.length > 0 ? lines : [''];
+}
+
+/**
+ * PDF export for monthly expenses.
+ * Dataset / filters / domestic-international rules unchanged — presentation updates only.
  */
 export async function exportExpensesToPdf(
   rows: ExpenseRecord[],
@@ -279,6 +430,15 @@ export async function exportExpensesToPdf(
   const weightSum = COL_WEIGHTS.reduce((a, b) => a + b, 0);
   const colWidths = COL_WEIGHTS.map((w) => (w / weightSum) * usableWidth);
 
+  const withRupee = options?.withRupee !== false && !options?.currencyAwareTotal;
+  const notoBase64 = withRupee ? await loadNotoSansBase64() : null;
+  const hasNoto = Boolean(notoBase64);
+  if (notoBase64) {
+    registerNotoSans(doc, notoBase64);
+  }
+  const amountFont = hasNoto ? 'NotoSans' : 'helvetica';
+  const bodyFont = 'helvetica';
+
   const tableRows = rows.filter((expense) => !isTravelAllowanceRecord(expense));
   let totalAmount = 0;
   const totalsByCurrency = new Map<string, number>();
@@ -287,7 +447,7 @@ export async function exportExpensesToPdf(
     totalAmount += amount;
     const label = currencyLabel(expense.currency);
     totalsByCurrency.set(label, (totalsByCurrency.get(label) || 0) + amount);
-    return buildRowValues(expense, index);
+    return buildRowValues(expense, index, { withRupee });
   });
 
   const travelAllowanceTotal = Number(travelAllowanceSummary?.totalAmount || 0);
@@ -305,12 +465,13 @@ export async function exportExpensesToPdf(
 
   let y = marginTop;
 
-  const measureWrapped = (text: string, width: number, fontSize: number, bold: boolean) => {
-    doc.setFont('helvetica', bold ? 'bold' : 'normal');
-    doc.setFontSize(fontSize);
-    const lines = doc.splitTextToSize(String(text || ''), Math.max(6, width - cellPadX * 2));
-    return Array.isArray(lines) ? lines : [String(text || '')];
-  };
+  const measureWrapped = (
+    text: string,
+    width: number,
+    fontSize: number,
+    bold: boolean,
+    fontName: string,
+  ) => wrapCellText(doc, text, Math.max(6, width - cellPadX * 2), fontSize, bold, fontName);
 
   const drawPageChrome = (includeLogoAndTitle: boolean) => {
     y = marginTop;
@@ -335,7 +496,7 @@ export async function exportExpensesToPdf(
 
   const drawTableHeader = () => {
     const headerLines = EXPORT_COLUMNS.map((label, i) =>
-      measureWrapped(label, colWidths[i], headerFontSize, true),
+      measureWrapped(label, colWidths[i], headerFontSize, true, bodyFont),
     );
     const headerHeight = Math.max(
       18,
@@ -344,7 +505,6 @@ export async function exportExpensesToPdf(
 
     let x = marginX;
     for (let i = 0; i < COL_COUNT; i += 1) {
-      // Re-apply yellow fill every cell (avoids jsPDF fill-state corruption → black bar).
       doc.setFillColor(255, 255, 0);
       doc.setDrawColor(0, 0, 0);
       doc.setLineWidth(0.4);
@@ -352,13 +512,18 @@ export async function exportExpensesToPdf(
       doc.rect(x, y, colWidths[i], headerHeight, 'S');
 
       doc.setTextColor(0, 0, 0);
-      doc.setFont('helvetica', 'bold');
+      doc.setFont(bodyFont, 'bold');
       doc.setFontSize(headerFontSize);
       const lines = headerLines[i];
       const textBlockH = lines.length * lineHeight;
       let textY = y + (headerHeight - textBlockH) / 2 + lineHeight - 1.5;
+      const isAmount = i === AMOUNT_COL_INDEX;
       for (const line of lines) {
-        doc.text(String(line), x + colWidths[i] / 2, textY, { align: 'center' });
+        if (isAmount) {
+          doc.text(String(line), x + colWidths[i] - cellPadX, textY, { align: 'right' });
+        } else {
+          doc.text(String(line), x + colWidths[i] / 2, textY, { align: 'center' });
+        }
         textY += lineHeight;
       }
       x += colWidths[i];
@@ -368,7 +533,6 @@ export async function exportExpensesToPdf(
 
   const startNewPage = () => {
     doc.addPage();
-    // Continuation: table header only (compact, like printing Excel pages).
     drawPageChrome(false);
     drawTableHeader();
   };
@@ -380,9 +544,10 @@ export async function exportExpensesToPdf(
 
   const drawRow = (values: string[], opts?: { bold?: boolean }) => {
     const bold = Boolean(opts?.bold);
-    const wrapped = values.map((value, i) =>
-      measureWrapped(value, colWidths[i], bodyFontSize, bold),
-    );
+    const wrapped = values.map((value, i) => {
+      const fontName = i === AMOUNT_COL_INDEX && withRupee ? amountFont : bodyFont;
+      return measureWrapped(value, colWidths[i], bodyFontSize, bold, fontName);
+    });
     const rowHeight = Math.max(
       11,
       ...wrapped.map((lines) => lines.length * lineHeight + cellPadY * 2),
@@ -396,21 +561,19 @@ export async function exportExpensesToPdf(
       doc.rect(x, y, colWidths[i], rowHeight, 'S');
 
       doc.setTextColor(0, 0, 0);
-      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      const fontName = i === AMOUNT_COL_INDEX && withRupee ? amountFont : bodyFont;
+      doc.setFont(fontName, bold ? 'bold' : 'normal');
       doc.setFontSize(bodyFontSize);
 
       const lines = wrapped[i];
       const textBlockH = lines.length * lineHeight;
       let textY = y + (rowHeight - textBlockH) / 2 + lineHeight - 1.5;
-      const isAmount = i === COL_COUNT - 1;
-      const isSr = i === 0;
+      const isAmount = i === AMOUNT_COL_INDEX;
       for (const line of lines) {
         if (isAmount) {
           doc.text(String(line), x + colWidths[i] - cellPadX, textY, { align: 'right' });
-        } else if (isSr) {
-          doc.text(String(line), x + colWidths[i] / 2, textY, { align: 'center' });
         } else {
-          doc.text(String(line), x + cellPadX, textY);
+          doc.text(String(line), x + colWidths[i] / 2, textY, { align: 'center' });
         }
         textY += lineHeight;
       }
@@ -419,7 +582,6 @@ export async function exportExpensesToPdf(
     y += rowHeight;
   };
 
-  // First page: logo + title + header
   drawPageChrome(true);
   drawTableHeader();
 
@@ -430,14 +592,13 @@ export async function exportExpensesToPdf(
   if ((travelAllowanceSummary?.recordCount ?? 0) > 0) {
     const allowanceValues = Array.from({ length: COL_COUNT }, () => '');
     allowanceValues[0] = `Travel Allowances for ${context.monthLabel} ${context.yearLabel}`;
-    allowanceValues[COL_COUNT - 1] = formatAmount(
-      Number.isFinite(travelAllowanceTotal) ? travelAllowanceTotal : 0,
-    );
+    const allowanceAmount = Number.isFinite(travelAllowanceTotal) ? travelAllowanceTotal : 0;
+    allowanceValues[AMOUNT_COL_INDEX] = withRupee
+      ? formatAmountWithRupee(allowanceAmount)
+      : formatAmount(allowanceAmount);
     drawRow(allowanceValues, { bold: true });
   }
 
-  // Total row — Excel style: "Total :" + one unbroken amount (no cell wrapping).
-  // Do not use "₹" — Helvetica lacks that glyph and jsPDF spaces digits incorrectly.
   const totalRowHeight = 14;
   ensureSpace(totalRowHeight);
   {
@@ -448,24 +609,25 @@ export async function exportExpensesToPdf(
       doc.rect(x, y, colWidths[i], totalRowHeight, 'S');
       x += colWidths[i];
     }
-    const amountColWidth = colWidths[COL_COUNT - 1];
+    const amountColWidth = colWidths[AMOUNT_COL_INDEX];
     const amountColRight = marginX + usableWidth;
     const amountColLeft = amountColRight - amountColWidth;
     const totalAmountText = useCurrencyAwareTotal
       ? [...totalsByCurrency.entries()]
           .map(([code, amount]) => `${code} ${formatAmount(amount)}`)
           .join('  |  ')
-      : formatAmount(finalTotal);
+      : withRupee
+        ? formatAmountWithRupee(finalTotal)
+        : formatAmount(finalTotal);
 
     doc.setTextColor(0, 0, 0);
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(withRupee && !useCurrencyAwareTotal ? amountFont : bodyFont, 'bold');
     doc.setFontSize(bodyFontSize);
     doc.text('Total :', amountColLeft - cellPadX, y + 10, { align: 'right' });
     doc.text(totalAmountText, amountColRight - cellPadX, y + 10, { align: 'right' });
     y += totalRowHeight;
   }
 
-  // Signature section — keep with total when possible (Excel layout)
   const signatureHeight = 48;
   ensureSpace(signatureHeight + 6);
   y += 2;
@@ -480,7 +642,10 @@ export async function exportExpensesToPdf(
   doc.text('Claimed by & Signature', marginX + half / 2, y + 12, { align: 'center' });
   doc.text('Approved by & Signature', marginX + half + half / 2, y + 12, { align: 'center' });
 
-  downloadPdfBlob(doc, buildExportFileName(context, options?.fileNameSuffix));
+  const downloadName =
+    options?.fileName ||
+    buildExportFileName(context, options?.fileNameSuffix);
+  downloadPdfBlob(doc, downloadName);
 }
 
 /**
@@ -501,8 +666,9 @@ export async function exportMonthExpensesAsSplitPdfs(
 
   if (internationalRows.length > 0) {
     await exportExpensesToPdf(internationalRows, context, undefined, {
-      fileNameSuffix: 'International',
+      fileName: buildMonthKindFileName('International', context.monthLabel),
       currencyAwareTotal: true,
+      withRupee: false,
     });
     pdfCount += 1;
   }
@@ -525,7 +691,8 @@ export async function exportMonthExpensesAsSplitPdfs(
           }
         : undefined;
     await exportExpensesToPdf(domesticTravelRows, context, travelAllowanceSummary, {
-      fileNameSuffix: 'Domestic-TravelAllowance',
+      fileName: buildMonthKindFileName('Domestic', context.monthLabel),
+      withRupee: true,
     });
     pdfCount += 1;
   }

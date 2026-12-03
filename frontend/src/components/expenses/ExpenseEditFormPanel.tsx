@@ -9,11 +9,13 @@ import {
   EXPENSE_HEADS,
   getSubcategoriesForHead,
   isCanonicalExpenseHead,
+  isValidSubCategoryForHead,
   showCompanyGstInField,
 } from '../../constants/expenseSubCategories';
 import {
   isTravelCarOrBike,
   isTravelTicketTransport,
+  isTravelTicketWithPnr,
   isHotelBookingSelf,
   computeTravelCarBikeRupeeAmount,
   formatTravelCarBikeAmountField,
@@ -74,14 +76,15 @@ const emptyForm = {
   departureTime: '',
 };
 
-const AMOUNT_INPUT_PATTERN = /^\d*(\.\d{0,2})?$/;
+const AMOUNT_INPUT_PATTERN = /^-?\d*(\.\d{0,2})?$/;
 
 function isValidAmountText(value: string): boolean {
   const trimmed = value.trim();
-  if (!trimmed) return false;
-  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return false;
+  if (!trimmed || trimmed === '-' || trimmed === '.' || trimmed === '-.') return false;
+  if (!/^-?\d+(\.\d{1,2})?$/.test(trimmed)) return false;
   const n = Number(trimmed);
-  return Number.isFinite(n) && n > 0;
+  // Allow negative refunds; reject zero (unchanged business rule).
+  return Number.isFinite(n) && n !== 0;
 }
 
 function amountFieldLabel(currency?: string): string {
@@ -91,12 +94,18 @@ function amountFieldLabel(currency?: string): string {
   return 'Amount (Rs) *';
 }
 
+/** Shared Choose File styling for Expenses document uploads only. */
+const EXPENSE_FILE_INPUT_CLASS =
+  'flex h-10 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:mr-3 file:rounded file:border-0 file:bg-sky-100 file:px-3 file:py-1.5 file:text-base file:font-semibold file:text-sky-800 hover:file:bg-sky-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300';
+
 interface ExpenseEditFormPanelProps {
   expense: ExpenseRecord;
   documents: ExpenseDocument[];
   enabled: boolean;
   currentUserName: string;
   onSubmit: (expense: ExpenseRecord) => void;
+  /** Notify parent (Review/Edit page) when a replacement file is chosen so preview updates. */
+  onSupportingFileChange?: (file: File | null) => void;
 }
 
 export default function ExpenseEditFormPanel({
@@ -105,6 +114,7 @@ export default function ExpenseEditFormPanel({
   enabled,
   currentUserName,
   onSubmit,
+  onSupportingFileChange,
 }: ExpenseEditFormPanelProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [travelRates, setTravelRates] = useState<ExpenseTravelRates | null>(null);
@@ -205,6 +215,9 @@ export default function ExpenseEditFormPanel({
     isTravelCarOrBike(formData.expenseHead, effectiveSubCategory) && Boolean(effectiveSubCategory);
   const showTicketTransport =
     isTravelTicketTransport(formData.expenseHead, effectiveSubCategory) &&
+    Boolean(effectiveSubCategory);
+  const showTicketPnr =
+    isTravelTicketWithPnr(formData.expenseHead, effectiveSubCategory) &&
     Boolean(effectiveSubCategory);
   const isOutstationTravel = formData.expenseHead === 'Travel' && formData.outStation === 'Yes';
   const showHotelStay = isHotelBookingSelf(formData.expenseHead, effectiveSubCategory);
@@ -360,14 +373,14 @@ export default function ExpenseEditFormPanel({
         toast.error('Please select a sub category');
         return;
       }
-      if (!getSubcategoriesForHead(formData.expenseHead).includes(sub)) {
+      if (!isValidSubCategoryForHead(formData.expenseHead, sub)) {
         toast.error('Sub category does not match expense head');
         return;
       }
     }
 
     if (showTicketTransport && !isOutstationTravel) {
-      if (!formData.pnrNo.trim()) {
+      if (showTicketPnr && !formData.pnrNo.trim()) {
         toast.error('Please enter PNR No.');
         return;
       }
@@ -545,7 +558,7 @@ export default function ExpenseEditFormPanel({
       auditReason: expense.auditReason,
       ...(showTicketTransport && !isOutstationTravel
         ? {
-            pnrNo: formData.pnrNo.trim(),
+            ...(showTicketPnr ? { pnrNo: formData.pnrNo.trim() } : {}),
             fromLocation: formData.fromLocation.trim(),
             toLocation: formData.toLocation.trim(),
           }
@@ -608,6 +621,20 @@ export default function ExpenseEditFormPanel({
       ) : null}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {/* 1. Date */}
+        {!isOutstationTravel && !showHotelStay ? (
+          <div className="space-y-2">
+            <Label htmlFor="date">Date *</Label>
+            <Input
+              id="date"
+              type="date"
+              value={formData.date}
+              onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+            />
+          </div>
+        ) : null}
+
+        {/* 2. Expense Head */}
         <div className="space-y-2">
           <Label htmlFor="expense_head">Expense Head *</Label>
           <Select
@@ -647,6 +674,7 @@ export default function ExpenseEditFormPanel({
           </Select>
         </div>
 
+        {/* 3. Sub Category */}
         <div className="space-y-2">
           <Label htmlFor="sub_category">Sub Category{!subCategoryDisabled ? ' *' : ''}</Label>
           <Select
@@ -659,6 +687,7 @@ export default function ExpenseEditFormPanel({
                 effectiveSubCategory,
               );
               const willTicketTransport = isTravelTicketTransport(formData.expenseHead, value);
+              const willTicketPnr = isTravelTicketWithPnr(formData.expenseHead, value);
               const wasHotelSelf = isHotelBookingSelf(formData.expenseHead, effectiveSubCategory);
               const willHotelSelf = isHotelBookingSelf(formData.expenseHead, value);
               setFormData({
@@ -674,7 +703,7 @@ export default function ExpenseEditFormPanel({
                       amount: formData.amount === '0' ? '' : formData.amount,
                       serviceProvider: '',
                       billNumber: '',
-                      supportingDocument: 'No' as const,
+                      supportingDocument: 'Yes' as const,
                     }
                   : {}),
                 ...(willTravelDetail && !wasTravelDetail
@@ -697,11 +726,12 @@ export default function ExpenseEditFormPanel({
                 ...(willTicketTransport && !wasTicketTransport
                   ? {
                       location: '',
-                      pnrNo: '',
+                      pnrNo: willTicketPnr ? formData.pnrNo : '',
                       fromLocation: '',
                       toLocation: '',
                     }
                   : {}),
+                ...(!willTicketPnr ? { pnrNo: '' } : {}),
                 ...(wasHotelSelf && !willHotelSelf ? { stayDateFrom: '', stayDateTo: '' } : {}),
                 ...(willHotelSelf && !wasHotelSelf ? { date: '' } : {}),
               });
@@ -805,7 +835,11 @@ export default function ExpenseEditFormPanel({
             </div>
             {formData.supportingDocument === 'Yes' ? (
               <div className="min-h-[5.5rem] space-y-2 sm:col-span-2">
-                <Label htmlFor="outstation_supporting_file">Upload supporting document *</Label>
+                <Label htmlFor="outstation_supporting_file">
+                  {documents.length > 0 || expense.selectedFile
+                    ? 'Replace supporting document'
+                    : 'Upload supporting document *'}
+                </Label>
                 <div className="flex items-center gap-3">
                   <input
                     id="outstation_supporting_file"
@@ -819,25 +853,193 @@ export default function ExpenseEditFormPanel({
                         );
                         e.target.value = '';
                         setSelectedFile(null);
+                        onSupportingFileChange?.(null);
                         return;
                       }
                       setSelectedFile(f);
+                      onSupportingFileChange?.(f);
                     }}
-                    className="flex h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-sm file:font-medium"
+                    className={EXPENSE_FILE_INPUT_CLASS}
                   />
-                  <Upload className="h-5 w-5 shrink-0 text-gray-400" />
+                  <Upload className="h-5 w-5 shrink-0 text-sky-600" />
                 </div>
                 <p className="text-xs text-gray-500">DOC, DOCX, PDF, JPG, JPEG, PNG, XLS, XLSX</p>
-                {selectedFile ? <p className="text-xs text-green-600">✓ {selectedFile.name}</p> : null}
+                {selectedFile ? (
+                  <p className="text-xs text-green-600">✓ Replacement ready: {selectedFile.name}</p>
+                ) : null}
                 {documents.length > 0 && !selectedFile ? (
-                  <p className="text-xs text-gray-600">Current: {documents[0]?.fileName || 'document'}</p>
+                  <p className="text-xs text-green-700">
+                    ✓ Current document: {documents[0]?.fileName || 'document'}. Choose a new file
+                    here to replace it without leaving this page.
+                  </p>
                 ) : null}
               </div>
             ) : null}
           </>
         ) : null}
 
-        {!isOutstationTravel && showTicketTransport ? (
+        {/* 4. Purpose */}
+        {!isOutstationTravel ? (
+          <div className="space-y-2">
+            <Label htmlFor="purpose">Purpose *</Label>
+            <Input
+              id="purpose"
+              placeholder="Enter purpose of expense"
+              value={formData.purpose}
+              onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
+            />
+          </div>
+        ) : null}
+
+        {/* 5. City */}
+        {!isOutstationTravel ? (
+          <div className="space-y-2">
+            <ExpenseSearchableCombobox
+              id="location"
+              label="City *"
+              placeholder="Enter city"
+              value={formData.location}
+              options={locationOptions}
+              onChange={(value) => setFormData({ ...formData, location: value })}
+            />
+          </div>
+        ) : null}
+
+        {/* 6. To / 7. From */}
+        {!isOutstationTravel && (showTicketTransport || showTravelDetail) ? (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor="to_location">To *</Label>
+              <Input
+                id="to_location"
+                placeholder={showTravelDetail ? 'Destination' : 'To'}
+                value={formData.toLocation}
+                onChange={(e) => setFormData({ ...formData, toLocation: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="from_location">From *</Label>
+              <Input
+                id="from_location"
+                placeholder={showTravelDetail ? 'Start location' : 'From'}
+                value={formData.fromLocation}
+                onChange={(e) => setFormData({ ...formData, fromLocation: e.target.value })}
+              />
+            </div>
+          </>
+        ) : null}
+
+        {/* 8–10. Service Provider / Invoice / GSTIN */}
+        {!isOutstationTravel && !showTravelDetail ? (
+          <>
+            <div className="space-y-2">
+              <ExpenseSearchableCombobox
+                id="service_provider"
+                label="Service Provider Name *"
+                placeholder="Enter service provider"
+                value={formData.serviceProvider}
+                options={serviceProviderOptions}
+                onChange={(value) => setFormData({ ...formData, serviceProvider: value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="bill_number">Invoice Number *</Label>
+              <Input
+                id="bill_number"
+                placeholder="Enter bill number or NA"
+                value={formData.billNumber}
+                onChange={(e) => setFormData({ ...formData, billNumber: e.target.value })}
+              />
+            </div>
+            {showCompanyGstInField(formData.expenseHead, effectiveSubCategory) ? (
+              <div className="space-y-2">
+                <Label htmlFor="company_gst_in">{"Company's GSTIN added in the Invoice *"}</Label>
+                <Select
+                  value={formData.companyGstIn || undefined}
+                  onValueChange={(value: 'Yes' | 'No') =>
+                    setFormData({ ...formData, companyGstIn: value })
+                  }
+                >
+                  <SelectTrigger id="company_gst_in">
+                    <SelectValue placeholder="Select" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Yes">Yes</SelectItem>
+                    <SelectItem value="No">No</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+
+        {/* 11. Supporting Document */}
+        {!isOutstationTravel && !showTravelDetail ? (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor="supporting_doc_choice">Supporting Document *</Label>
+              <Select
+                value={formData.supportingDocument}
+                onValueChange={(value: 'Yes' | 'No') =>
+                  setFormData({ ...formData, supportingDocument: value })
+                }
+              >
+                <SelectTrigger id="supporting_doc_choice">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Yes">Yes</SelectItem>
+                  <SelectItem value="No">No</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {formData.supportingDocument === 'Yes' ? (
+              <div className="min-h-[5.5rem] space-y-2 sm:col-span-2">
+                <Label htmlFor="supporting_file">
+                  {documents.length > 0 || expense.selectedFile
+                    ? 'Replace supporting document'
+                    : 'Upload supporting document *'}
+                </Label>
+                <div className="flex items-center gap-3">
+                  <input
+                    id="supporting_file"
+                    type="file"
+                    accept=".doc,.docx,.pdf,.jpg,.jpeg,.png,.xls,.xlsx"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      if (f && !SUPPORTING_FILE_EXT.test(f.name)) {
+                        toast.error(
+                          'Invalid file type. Allowed: DOC, DOCX, PDF, JPG, JPEG, PNG, XLS, XLSX',
+                        );
+                        e.target.value = '';
+                        setSelectedFile(null);
+                        onSupportingFileChange?.(null);
+                        return;
+                      }
+                      setSelectedFile(f);
+                      onSupportingFileChange?.(f);
+                    }}
+                    className={EXPENSE_FILE_INPUT_CLASS}
+                  />
+                  <Upload className="h-5 w-5 shrink-0 text-sky-600" />
+                </div>
+                <p className="text-xs text-gray-500">DOC, DOCX, PDF, JPG, JPEG, PNG, XLS, XLSX</p>
+                {selectedFile ? (
+                  <p className="text-xs text-green-600">✓ Replacement ready: {selectedFile.name}</p>
+                ) : null}
+                {documents.length > 0 && !selectedFile ? (
+                  <p className="text-xs text-green-700">
+                    ✓ Current document: {documents[0].fileName}. Choose a new file here to replace it
+                    without leaving this page.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        ) : null}
+
+        {/* Additional category-specific fields */}
+        {!isOutstationTravel && showTicketPnr ? (
           <div className="space-y-2">
             <Label htmlFor="pnr_no">PNR No. *</Label>
             <Input
@@ -849,16 +1051,71 @@ export default function ExpenseEditFormPanel({
           </div>
         ) : null}
 
-        {!isOutstationTravel && !showHotelStay ? (
-        <div className="space-y-2">
-          <Label htmlFor="date">Date *</Label>
-          <Input
-            id="date"
-            type="date"
-            value={formData.date}
-            onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-          />
-        </div>
+        {showTravelDetail && !isOutstationTravel ? (
+          <>
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="fuel_type">Fuel Type *</Label>
+              <Select
+                value={formData.fuelType}
+                onValueChange={(value) => setFormData({ ...formData, fuelType: value })}
+              >
+                <SelectTrigger id="fuel_type">
+                  <SelectValue placeholder="Select fuel type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={FUEL_TYPE_UNSET} disabled className="text-muted-foreground">
+                    Select fuel type
+                  </SelectItem>
+                  <SelectItem value="Petrol/Diesel">Petrol/Diesel</SelectItem>
+                  <SelectItem value="Electric">Electric</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="return_type">Return *</Label>
+              <Input
+                id="return_type"
+                value={formData.returnType}
+                onChange={(e) => setFormData({ ...formData, returnType: e.target.value })}
+                placeholder="e.g. Mumbai"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="kilometers">Kilometers (km) *</Label>
+              <Input
+                id="kilometers"
+                type="number"
+                step="0.01"
+                min={0}
+                value={formData.kilometers}
+                onChange={(e) => setFormData({ ...formData, kilometers: e.target.value })}
+                placeholder="0"
+              />
+            </div>
+          </>
+        ) : null}
+
+        {showHotelStay && !isOutstationTravel ? (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor="stay_from">Date (from) *</Label>
+              <Input
+                id="stay_from"
+                type="date"
+                value={formData.stayDateFrom}
+                onChange={(e) => setFormData({ ...formData, stayDateFrom: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="stay_to">Date (to) *</Label>
+              <Input
+                id="stay_to"
+                type="date"
+                value={formData.stayDateTo}
+                onChange={(e) => setFormData({ ...formData, stayDateTo: e.target.value })}
+              />
+            </div>
+          </>
         ) : null}
 
         <div className="space-y-2">
@@ -882,274 +1139,43 @@ export default function ExpenseEditFormPanel({
           {isAutoAmount ? (
             <p className="text-xs text-gray-500">Auto-calculated using configured travel rates.</p>
           ) : isOutstationTravel ? (
-            <p className="text-xs text-gray-500">Auto-calculated as Total Hours × ₹20.</p>
+            <p className="text-xs text-gray-500">Auto-calculated as (Total Hours ÷ 24) × ₹250.</p>
           ) : null}
         </div>
-      </div>
 
-      {showTravelDetail && !isOutstationTravel ? (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="space-y-2 sm:col-span-2">
-          <Label htmlFor="fuel_type">Fuel Type *</Label>
-          <Select
-            value={formData.fuelType}
-            onValueChange={(value) => setFormData({ ...formData, fuelType: value })}
-          >
-            <SelectTrigger id="fuel_type">
-              <SelectValue placeholder="Select fuel type" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={FUEL_TYPE_UNSET} disabled className="text-muted-foreground">
-                Select fuel type
-              </SelectItem>
-              <SelectItem value="Petrol/Diesel">Petrol/Diesel</SelectItem>
-              <SelectItem value="Electric">Electric</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="from_location">From *</Label>
-          <Input
-            id="from_location"
-            placeholder="Start location"
-            value={formData.fromLocation}
-            onChange={(e) => setFormData({ ...formData, fromLocation: e.target.value })}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="to_location">To *</Label>
-          <Input
-            id="to_location"
-            placeholder="Destination"
-            value={formData.toLocation}
-            onChange={(e) => setFormData({ ...formData, toLocation: e.target.value })}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="return_type">Return *</Label>
-          <Input
-            id="return_type"
-            value={formData.returnType}
-            onChange={(e) => setFormData({ ...formData, returnType: e.target.value })}
-            placeholder="e.g. Mumbai"
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="kilometers">Kilometers (km) *</Label>
-          <Input
-            id="kilometers"
-            type="number"
-            step="0.01"
-            min={0}
-            value={formData.kilometers}
-            onChange={(e) => setFormData({ ...formData, kilometers: e.target.value })}
-            placeholder="0"
-          />
-        </div>
-      </div>
-      ) : null}
-
-      {showTicketTransport && !isOutstationTravel ? (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="from_location_ticket">From *</Label>
-          <Input
-            id="from_location_ticket"
-            placeholder="From"
-            value={formData.fromLocation}
-            onChange={(e) => setFormData({ ...formData, fromLocation: e.target.value })}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="to_location_ticket">To *</Label>
-          <Input
-            id="to_location_ticket"
-            placeholder="To"
-            value={formData.toLocation}
-            onChange={(e) => setFormData({ ...formData, toLocation: e.target.value })}
-          />
-        </div>
-      </div>
-      ) : null}
-
-      {showHotelStay && !isOutstationTravel ? (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="stay_from">Date (from) *</Label>
-          <Input
-            id="stay_from"
-            type="date"
-            value={formData.stayDateFrom}
-            onChange={(e) => setFormData({ ...formData, stayDateFrom: e.target.value })}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="stay_to">Date (to) *</Label>
-          <Input
-            id="stay_to"
-            type="date"
-            value={formData.stayDateTo}
-            onChange={(e) => setFormData({ ...formData, stayDateTo: e.target.value })}
-          />
-        </div>
-      </div>
-      ) : null}
-
-      {!isOutstationTravel ? (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <ExpenseSearchableCombobox
-            id="location"
-            label="City *"
-            placeholder="Enter city"
-            value={formData.location}
-            options={locationOptions}
-            onChange={(value) => setFormData({ ...formData, location: value })}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="purpose">Purpose *</Label>
-          <Input
-            id="purpose"
-            placeholder="Enter purpose of expense"
-            value={formData.purpose}
-            onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
-          />
-        </div>
-      </div>
-      ) : null}
-
-      {!isOutstationTravel && !showTravelDetail ? (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <ExpenseSearchableCombobox
-            id="service_provider"
-            label="Service Provider Name *"
-            placeholder="Enter service provider"
-            value={formData.serviceProvider}
-            options={serviceProviderOptions}
-            onChange={(value) => setFormData({ ...formData, serviceProvider: value })}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="bill_number">Bill Number *</Label>
-          <Input
-            id="bill_number"
-            placeholder="Enter bill number or NA"
-            value={formData.billNumber}
-            onChange={(e) => setFormData({ ...formData, billNumber: e.target.value })}
-          />
-        </div>
-        {showCompanyGstInField(formData.expenseHead, effectiveSubCategory) ? (
-          <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="company_gst_in">Did you give Company GSTIN? *</Label>
-            <Select
-              value={formData.companyGstIn || undefined}
-              onValueChange={(value: 'Yes' | 'No') =>
-                setFormData({ ...formData, companyGstIn: value })
-              }
-            >
-              <SelectTrigger id="company_gst_in">
-                <SelectValue placeholder="Select" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="Yes">Yes</SelectItem>
-                <SelectItem value="No">No</SelectItem>
-              </SelectContent>
-            </Select>
+        {!isOutstationTravel ? (
+          <div className="space-y-2">
+            <Label htmlFor="monthYear">Month-Year (Auto-detected)</Label>
+            <Input id="monthYear" value={formData.monthYear} disabled className="bg-gray-50" />
           </div>
         ) : null}
-      </div>
-      ) : null}
 
-      {!isOutstationTravel ? (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="monthYear">Month-Year (Auto-detected)</Label>
-          <Input id="monthYear" value={formData.monthYear} disabled className="bg-gray-50" />
-        </div>
-        {!showTravelDetail ? (
-        <div className="space-y-2">
-          <Label htmlFor="supporting_doc_choice">Supporting Document *</Label>
-          <Select
-            value={formData.supportingDocument}
-            onValueChange={(value: 'Yes' | 'No') =>
-              setFormData({ ...formData, supportingDocument: value })
-            }
-          >
-            <SelectTrigger id="supporting_doc_choice">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="Yes">Yes</SelectItem>
-              <SelectItem value="No">No</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        ) : null}
-      </div>
-      ) : null}
-
-      {!isOutstationTravel && !showTravelDetail && formData.supportingDocument === 'Yes' ? (
-        <div className="min-h-[5.5rem] space-y-2">
-          <Label htmlFor="supporting_file">Upload supporting document *</Label>
-          <div className="flex items-center gap-3">
-            <input
-              id="supporting_file"
-              type="file"
-              accept=".doc,.docx,.pdf,.jpg,.jpeg,.png,.xls,.xlsx"
-              onChange={(e) => {
-                const f = e.target.files?.[0] ?? null;
-                if (f && !SUPPORTING_FILE_EXT.test(f.name)) {
-                  toast.error(
-                    'Invalid file type. Allowed: DOC, DOCX, PDF, JPG, JPEG, PNG, XLS, XLSX',
-                  );
-                  e.target.value = '';
-                  setSelectedFile(null);
-                  return;
-                }
-                setSelectedFile(f);
-              }}
-              className="flex h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-sm file:font-medium"
+        {expense.employeeName ? (
+          <div className="space-y-2">
+            <Label htmlFor="employee_name">Employee Name</Label>
+            <Input
+              id="employee_name"
+              value={expense.employeeName}
+              readOnly
+              disabled
+              className="bg-gray-50"
             />
-            <Upload className="h-5 w-5 shrink-0 text-gray-400" />
           </div>
-          <p className="text-xs text-gray-500">DOC, DOCX, PDF, JPG, JPEG, PNG, XLS, XLSX</p>
-          {selectedFile ? <p className="text-xs text-green-600">✓ {selectedFile.name}</p> : null}
-          {documents.length > 0 && !selectedFile ? (
-            <p className="text-xs text-green-700">
-              ✓ Existing document attached: {documents[0].fileName} (upload a new file only if you
-              want to replace it)
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+        ) : null}
 
-      {expense.employeeName ? (
-        <div className="space-y-2">
-          <Label htmlFor="employee_name">Employee Name</Label>
-          <Input
-            id="employee_name"
-            value={expense.employeeName}
-            readOnly
-            disabled
-            className="bg-gray-50"
-          />
-        </div>
-      ) : null}
-
-      {expense.auditStatus ? (
-        <div className="space-y-2">
-          <Label htmlFor="audit_status">Audit Status</Label>
-          <Input
-            id="audit_status"
-            value={expense.auditStatus}
-            readOnly
-            disabled
-            className="bg-gray-50"
-          />
-        </div>
-      ) : null}
+        {expense.auditStatus ? (
+          <div className="space-y-2">
+            <Label htmlFor="audit_status">Audit Status</Label>
+            <Input
+              id="audit_status"
+              value={expense.auditStatus}
+              readOnly
+              disabled
+              className="bg-gray-50"
+            />
+          </div>
+        ) : null}
+      </div>
     </form>
   );
 }

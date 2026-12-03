@@ -1,5 +1,9 @@
 import type { ExpenseRecord } from '../types/expenses';
-import { showCompanyGstInField } from '../constants/expenseSubCategories';
+import {
+  resolveTransportSubCategoryAlias,
+  showCompanyGstInField,
+} from '../constants/expenseSubCategories';
+import { isTravelTicketWithPnr } from './expenseAmountCalculation';
 
 export type ExpenseEditFieldOption = {
   key: string;
@@ -18,11 +22,11 @@ const FIELD_LABELS: Record<string, string> = {
   date: 'Date',
   amount: 'Amount',
   location: 'City',
-  companyGstIn: 'Did you give Company GSTIN?',
+  companyGstIn: "Company's GSTIN added in the Invoice",
   currency: 'Currency',
   purpose: 'Purpose',
   serviceProvider: 'Service Provider Name',
-  billNumber: 'Bill Number',
+  billNumber: 'Invoice Number',
   pnrNo: 'PNR No.',
   fromLocation: 'From',
   toLocation: 'To',
@@ -67,19 +71,13 @@ function isTravelCarOrBikeRecord(record: ExpenseRecord): boolean {
 
 function isTravelTicketTransportRecord(record: ExpenseRecord): boolean {
   const head = String(record.expenseHead || '').trim();
-  const sub = String(record.subCategory || '').trim();
-  if (head === 'Travel') {
-    return sub === 'Flight' || sub === 'Bus' || sub === 'Taxi' || sub === 'Train';
-  }
-  if (head === 'Transport') {
-    return (
-      sub === 'Flight' ||
-      sub === 'Bus Ticket' ||
-      sub === 'Taxi' ||
-      sub === 'Train Ticket'
-    );
-  }
-  return false;
+  const sub = resolveTransportSubCategoryAlias(String(record.subCategory || '').trim());
+  if (head !== 'Travel' && head !== 'Transport') return false;
+  return sub === 'Flight' || sub === 'Bus' || sub === 'Taxi' || sub === 'Train';
+}
+
+function isTravelTicketWithPnrRecord(record: ExpenseRecord): boolean {
+  return isTravelTicketWithPnr(record.expenseHead, record.subCategory);
 }
 
 function isHotelSelfRecord(record: ExpenseRecord): boolean {
@@ -203,11 +201,11 @@ export function getExpenseDisplayFields(record: ExpenseRecord): ExpenseDisplayFi
     add('Purpose', record.purpose);
   } else {
     add('Sub Category', record.subCategory);
-    add('PNR No.', record.pnrNo, isTravelTicketTransportRecord(record));
+    add('PNR No.', record.pnrNo, isTravelTicketWithPnrRecord(record));
     add('Date', record.date, true);
     add('Amount', record.amount, true);
     add('Currency', record.currency);
-    add('Did you give Company GSTIN?', record.companyGstIn);
+    add("Company's GSTIN added in the Invoice", record.companyGstIn);
     add('City', record.location, true);
     add('Purpose', record.purpose, true);
     add('From', record.fromLocation, isTravelTicketTransportRecord(record) || isTravelCarOrBikeRecord(record));
@@ -218,7 +216,7 @@ export function getExpenseDisplayFields(record: ExpenseRecord): ExpenseDisplayFi
     add('Stay Date (To)', record.stayDateTo);
     add('Fuel Type', record.fuelType);
     add('Service Provider Name', record.serviceProvider, !isTravelCarOrBikeRecord(record));
-    add('Bill Number', record.billNumber, !isTravelCarOrBikeRecord(record));
+    add('Invoice Number', record.billNumber, !isTravelCarOrBikeRecord(record));
     add('Supporting Document', record.supportingDocument, !isTravelCarOrBikeRecord(record));
   }
 
@@ -289,7 +287,7 @@ export function getApplicableExpenseFormFieldKeys(record: ExpenseFormShape): str
   }
 
   push('subCategory');
-  if (isTravelTicketTransportRecord(asRecord)) {
+  if (isTravelTicketWithPnrRecord(asRecord)) {
     push('pnrNo');
   }
   push('date');
@@ -425,16 +423,20 @@ const TRAVEL_TXN_DETAIL_HIDDEN_BASE = [
 const TRAVEL_TXN_DETAIL_HIDDEN_WITH_PNR = [...TRAVEL_TXN_DETAIL_HIDDEN_BASE, 'pnrNo'] as const;
 
 const TRAVEL_TRANSACTION_DETAIL_HIDDEN_FIELDS: Record<string, readonly string[]> = {
-  Flight: TRAVEL_TXN_DETAIL_HIDDEN_WITH_PNR,
+  // Flight / Train keep PNR visible in transaction details.
+  Flight: TRAVEL_TXN_DETAIL_HIDDEN_BASE,
+  Train: TRAVEL_TXN_DETAIL_HIDDEN_BASE,
+  'Train Ticket': TRAVEL_TXN_DETAIL_HIDDEN_BASE,
+  // Taxi / Bus / Auto — PNR removed from forms; hide in transaction details.
   Taxi: TRAVEL_TXN_DETAIL_HIDDEN_WITH_PNR,
   Bus: TRAVEL_TXN_DETAIL_HIDDEN_WITH_PNR,
+  'Bus Ticket': TRAVEL_TXN_DETAIL_HIDDEN_WITH_PNR,
+  Auto: TRAVEL_TXN_DETAIL_HIDDEN_WITH_PNR,
   'Railway Pass': TRAVEL_TXN_DETAIL_HIDDEN_WITH_PNR,
   'Driver Charges': TRAVEL_TXN_DETAIL_HIDDEN_WITH_PNR,
   Metro: TRAVEL_TXN_DETAIL_HIDDEN_WITH_PNR,
   'Toll Tax': TRAVEL_TXN_DETAIL_HIDDEN_WITH_PNR,
-  // Car / Auto — do not hide PNR No.
   Car: TRAVEL_TXN_DETAIL_HIDDEN_BASE,
-  Auto: TRAVEL_TXN_DETAIL_HIDDEN_BASE,
 };
 
 /**

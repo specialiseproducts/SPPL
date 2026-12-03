@@ -267,7 +267,7 @@ export default function ExpenseImportModal({
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>
                 <strong>Expected columns:</strong> Expense Head, Sub Category, City, Purpose, Service Provider, 
-                Bill Number, Date, Amount{isAdmin ? ', Employee Name' : ''}
+                Invoice Number, Date, Amount{isAdmin ? ', Employee Name' : ''}
               </AlertDescription>
             </Alert>
           </div>

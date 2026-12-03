@@ -1,5 +1,23 @@
+/** Historical Transport labels kept readable after Bus Ticket→Bus / Train Ticket→Train. */
+export const TRANSPORT_SUBCATEGORY_ALIASES: Readonly<Record<string, string>> = {
+  'Bus Ticket': 'Bus',
+  'Train Ticket': 'Train',
+};
+
+export function resolveTransportSubCategoryAlias(subCategory: string): string {
+  const sub = String(subCategory ?? '').trim();
+  return TRANSPORT_SUBCATEGORY_ALIASES[sub] || sub;
+}
+
 export const EXPENSE_SUBCATEGORY_MAP = {
-  'AI Subscription': ['AWS Console', 'Claude AI', 'Cursor', 'Railway'],
+  'AI Subscription': [
+    'AWS Console',
+    'ChatGPT',
+    'Claude AI',
+    'Cursor',
+    'Fireflies.ai',
+    'Railway',
+  ],
   Communication: [
     'Internet',
     'Microsoft Exchange',
@@ -29,6 +47,8 @@ export const EXPENSE_SUBCATEGORY_MAP = {
     'Visa Fee',
   ],
   'Office Expense': [
+    'Air Conditioner',
+    'Air Freshener',
     'Annual Gift',
     'Annual Pooja : Pandit',
     'Annual Pooja: Flowers',
@@ -36,32 +56,48 @@ export const EXPENSE_SUBCATEGORY_MAP = {
     'Annual Pooja: Pooja Samagri',
     'Annual Pooja: Sweets',
     'Biscuits',
+    'Books',
     'Bouquet: Birthday / Visitors',
     'Cloths: Dusting',
     'Courier',
+    'Delegate Fee',
     'EMD',
+    'Exhibition Fee',
     'Gift Item for Exhibitions',
+    'Headphone',
     'Labour Charges',
+    'Laptop',
     'Laptop Bag',
+    'Laptop Charger',
     'Notary',
     'Office Cleaning',
+    'Paper Napkin/Tissue Paper',
     'Paper Plate & Cup',
     'Party: Factory',
     'Party: Office',
     'Photocopy',
     'Photography',
+    'Power Cable',
+    'Printer',
     'Printing: Catalogues',
     'Printing: Identity Cards',
     'Printing: Posters',
     'Printing: Visiting Cards',
+    'Privacy Screen',
     'Speed Post',
     'Stamp Paper',
+    'Stationary – Fragile Stickers',
+    'Stationary: Box File',
+    'Stationary: Cutter / Scissor',
     'Stationary: Diary',
+    'Stationary: Envelope',
     'Stationary: Folder',
     'Stationary: Paper',
     'Stationary: Pen',
+    'Stationary: Plastic Wrap',
     'Stationary: Printer Ink',
     'Stationary: Spiral Binding',
+    'Stationary: Stapler',
     'Stationary: Stapler Pin',
     'Stationary: Tapes',
     'Tea: Factory',
@@ -84,7 +120,7 @@ export const EXPENSE_SUBCATEGORY_MAP = {
     'Agent: Ticket Booking',
     'Auto',
     'Bike',
-    'Bus Ticket',
+    'Bus',
     'Cancellation Charges',
     'Car',
     'Driver Charges',
@@ -97,7 +133,7 @@ export const EXPENSE_SUBCATEGORY_MAP = {
     'Quarterly Railway Pass',
     'Taxi',
     'Toll Tax',
-    'Train Ticket',
+    'Train',
     'Tram',
   ],
 } as const;
@@ -121,7 +157,9 @@ export function isCanonicalExpenseHead(head: string): head is ExpenseHeadKey {
 export function isValidSubCategoryForHead(head: string, subCategory: string): boolean {
   if (!isCanonicalExpenseHead(head)) return true;
   const opts = getSubcategoriesForHead(head);
-  return opts.includes(subCategory);
+  const value = String(subCategory ?? '').trim();
+  if (opts.includes(value)) return true;
+  return opts.includes(resolveTransportSubCategoryAlias(value));
 }
 
 /** Exact Expense Head → Subcategory pairs that show Company GSTIN (Yes/No). */
@@ -129,6 +167,9 @@ const COMPANY_GSTIN_SUBCATEGORIES: ReadonlyArray<readonly [string, string]> = [
   ['Transport', 'Agent: Ticket Booking'],
   ['Transport', 'Driver Charges'],
   ['Transport', 'Taxi'],
+  ['Transport', 'Train'],
+  ['Transport', 'Train Ticket'],
+  ['Travel', 'Train'],
   ['Hotel Booking', 'By Office'],
   ['Hotel Booking', 'Self Booking'],
   ['Communication', 'Mobile Recharge: Monthly'],
@@ -142,6 +183,8 @@ const COMPANY_GSTIN_SUBCATEGORIES: ReadonlyArray<readonly [string, string]> = [
   ['AI Subscription', 'AWS Console'],
   ['AI Subscription', 'Railway'],
   ['AI Subscription', 'Claude AI'],
+  ['AI Subscription', 'ChatGPT'],
+  ['AI Subscription', 'Fireflies.ai'],
 ];
 
 const COMPANY_GSTIN_KEYS = new Set(
@@ -153,5 +196,7 @@ export function showCompanyGstInField(expenseHead: string, subCategory?: string)
   const head = String(expenseHead ?? '').trim();
   const sub = String(subCategory ?? '').trim();
   if (!head || !sub) return false;
-  return COMPANY_GSTIN_KEYS.has(`${head}\0${sub}`);
+  if (COMPANY_GSTIN_KEYS.has(`${head}\0${sub}`)) return true;
+  const resolved = resolveTransportSubCategoryAlias(sub);
+  return COMPANY_GSTIN_KEYS.has(`${head}\0${resolved}`);
 }

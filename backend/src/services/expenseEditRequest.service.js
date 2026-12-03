@@ -20,7 +20,8 @@ const FIELD_BY_LABEL = {
   Purpose: 'purpose',
   'Service Provider': 'serviceProvider',
   'Service Provider Name': 'serviceProvider',
-  'Bill Number': 'billNumber',
+  'Invoice Number': 'billNumber',
+  'Bill Number': 'billNumber', // historical edit-request label
   'Sub Category': 'subCategory',
   From: 'fromLocation',
   To: 'toLocation',
@@ -37,7 +38,9 @@ const FIELD_BY_LABEL = {
   'Departure Date': 'departureDate',
   'Departure Time': 'departureTime',
   Currency: 'currency',
-  'Did you give Company GSTIN?': 'companyGstIn',
+  "Company's GSTIN added in the Invoice": 'companyGstIn',
+  'Did you give Company GSTIN?': 'companyGstIn', // historical edit-request label
+  'Do you give company GSTIN': 'companyGstIn', // historical field label
 };
 
 const ALLOWED_FIELD_KEYS = new Set(Object.values(FIELD_BY_LABEL));
@@ -97,6 +100,15 @@ function sanitizeRequestedValues(requestType, value) {
   }
   if (NUMERIC_FIELD_KEYS.has(fieldKey)) {
     const n = Number(text);
+    if (fieldKey === 'amount') {
+      // Allow negative refund amounts; reject zero (same as expense create/update rules).
+      if (!Number.isFinite(n) || n === 0) {
+        const err = new Error(`${requestType} must be a valid non-zero number`);
+        err.statusCode = 400;
+        throw err;
+      }
+      return { [fieldKey]: n };
+    }
     if (!Number.isFinite(n) || n < 0) {
       const err = new Error(`${requestType} must be a valid non-negative number`);
       err.statusCode = 400;

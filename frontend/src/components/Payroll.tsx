@@ -7,8 +7,10 @@ import {
   isPayrollTabVisible,
   type PayrollTabId,
 } from '../utils/accessControl';
+import { confirmLeaveAttendanceIfNeeded } from '../utils/attendanceUnsavedGuard';
 import MyCalendarTab from './payroll/MyCalendarTab';
 import TeamCalendarTab from './payroll/TeamCalendarTab';
+import AttendanceTab from './payroll/AttendanceTab';
 import PayrollTeamTab from './payroll/PayrollTeamTab';
 
 interface PayrollProps {
@@ -20,6 +22,7 @@ interface PayrollProps {
 const TAB_LABELS: Record<PayrollTabId, string> = {
   'my-calendar': 'My Calendar',
   'team-calendar': 'Team Calendar',
+  attendance: 'Attendance',
   'payroll-team': 'Payroll Team',
 };
 
@@ -40,7 +43,13 @@ export default function Payroll({ user, moduleRole }: PayrollProps) {
       setTab(defaultTab);
       return;
     }
-    setTab(value);
+    if (tab === 'attendance' && value !== 'attendance') {
+      void confirmLeaveAttendanceIfNeeded().then((ok) => {
+        if (ok) setTab(value as PayrollTabId);
+      });
+      return;
+    }
+    setTab(value as PayrollTabId);
   };
 
   const columns = Math.max(visibleTabs.length, 1);
@@ -72,6 +81,12 @@ export default function Payroll({ user, moduleRole }: PayrollProps) {
         {visibleTabs.includes('team-calendar') ? (
           <TabsContent value="team-calendar" className="mt-6 outline-none">
             <TeamCalendarTab />
+          </TabsContent>
+        ) : null}
+
+        {visibleTabs.includes('attendance') ? (
+          <TabsContent value="attendance" className="mt-6 outline-none">
+            <AttendanceTab />
           </TabsContent>
         ) : null}
 

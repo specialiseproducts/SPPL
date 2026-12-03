@@ -42,36 +42,53 @@ function HolidayDayCell({
   cellIndex,
   onDayDoubleClick,
   renderDayContent,
+  renderDayBadge,
+  getDayCellClassName,
+  getDayNumberRing,
+  dayCellMinHeight = '7.5rem',
+  suppressHolidayChrome = false,
 }: {
   cell: HolidayCalendarDayCell;
   cellIndex: number;
   onDayDoubleClick?: (iso: string, cell: HolidayCalendarDayCell) => void;
   renderDayContent?: (cell: HolidayCalendarDayCell) => ReactNode;
+  /** Optional corner badge (e.g. late-arrival sequence). In-month only. */
+  renderDayBadge?: (cell: HolidayCalendarDayCell) => ReactNode;
+  getDayCellClassName?: (cell: HolidayCalendarDayCell) => string | undefined;
+  getDayNumberRing?: (cell: HolidayCalendarDayCell) => 'amber' | 'rose' | null | undefined;
+  dayCellMinHeight?: string;
+  suppressHolidayChrome?: boolean;
 }) {
   const weekRow = Math.floor(cellIndex / 7);
   const interactive = Boolean(onDayDoubleClick) && cell.inMonth;
+  const customBg = cell.inMonth ? getDayCellClassName?.(cell) : undefined;
+  const badge = cell.inMonth ? renderDayBadge?.(cell) : null;
 
   return (
     <div
       role="gridcell"
       className={cn(
-        'flex min-h-0 flex-col border-r border-gray-200 p-2 transition-colors',
+        'relative flex min-h-0 flex-col border-r border-gray-200 p-2 transition-colors',
         weekRow > 0 && 'border-t border-gray-200',
         weekRow > 0 && weekRow % 2 === 0 && 'border-t-gray-300',
-        !cell.inMonth ? 'bg-gray-50/70' : 'bg-white',
-        interactive && 'cursor-pointer hover:bg-gray-50/80',
+        !cell.inMonth ? 'bg-gray-50/70' : customBg || 'bg-white',
+        interactive && 'cursor-pointer hover:brightness-[0.98]',
       )}
-      style={{ minHeight: '7.5rem' }}
+      style={{ minHeight: dayCellMinHeight }}
       onDoubleClick={() => {
         if (!interactive || !onDayDoubleClick) return;
         onDayDoubleClick(cell.iso, cell);
       }}
     >
+      {badge ? (
+        <div className="pointer-events-none absolute right-1 top-1 z-10">{badge}</div>
+      ) : null}
       <CalendarHolidayDayHeader
         dayNumber={cell.date.getUTCDate()}
         inMonth={cell.inMonth}
-        isCompanyHoliday={cell.isCompanyHoliday}
-        holidayName={cell.holidayName}
+        isCompanyHoliday={suppressHolidayChrome ? false : cell.isCompanyHoliday}
+        holidayName={suppressHolidayChrome ? null : cell.holidayName}
+        dateNumberRing={cell.inMonth ? getDayNumberRing?.(cell) ?? null : null}
       />
       {/* flex-1 fills remaining cell height below the date/holiday header */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -99,6 +116,19 @@ export type HolidayMonthCalendarProps = {
   onDayDoubleClick?: (iso: string, cell: HolidayCalendarDayCell) => void;
   /** Optional in-cell content (leave chips, etc.). */
   renderDayContent?: (cell: HolidayCalendarDayCell) => ReactNode;
+  /** Optional per-day background class (in-month only). Backward-compatible. */
+  getDayCellClassName?: (cell: HolidayCalendarDayCell) => string | undefined;
+  /** Optional date-number class override (e.g. warning rings). */
+  getDayNumberRing?: (cell: HolidayCalendarDayCell) => 'amber' | 'rose' | null | undefined;
+  /** Optional corner badge (e.g. late-arrival sequence). Coexists with date rings. */
+  renderDayBadge?: (cell: HolidayCalendarDayCell) => ReactNode;
+  /** CSS min-height for each day cell. Default matches Daily Planner. */
+  dayCellMinHeight?: string;
+  /**
+   * When true, omit holiday date-number colour / Holiday labels in the cell header.
+   * Used by Payroll Attendance Step 3 (neutral review). Default false.
+   */
+  suppressHolidayChrome?: boolean;
 };
 
 /**
@@ -116,11 +146,22 @@ export default function HolidayMonthCalendar({
   className,
   onDayDoubleClick,
   renderDayContent,
+  renderDayBadge,
+  getDayCellClassName,
+  getDayNumberRing,
+  dayCellMinHeight = '7.5rem',
+  suppressHolidayChrome = false,
 }: HolidayMonthCalendarProps) {
   const grid = useMemo(
     () => buildHolidayMonthGrid(year, month, location),
     [year, month, location],
   );
+
+  const bodyGridStyle: CSSProperties = {
+    ...CALENDAR_BODY_GRID,
+    gridTemplateRows: `repeat(6, minmax(${dayCellMinHeight}, 1fr))`,
+    minHeight: `calc(6 * ${dayCellMinHeight})`,
+  };
 
   const yearOptions = useMemo(() => {
     const base = new Date().getUTCFullYear();
@@ -231,7 +272,7 @@ export default function HolidayMonthCalendar({
             {loadingLabel}
           </div>
         ) : null}
-        <div role="grid" className="min-w-[640px] bg-white" style={CALENDAR_BODY_GRID}>
+        <div role="grid" className="min-w-[640px] bg-white" style={bodyGridStyle}>
           {grid.map((cell, index) => (
             <HolidayDayCell
               key={cell.iso}
@@ -239,6 +280,11 @@ export default function HolidayMonthCalendar({
               cellIndex={index}
               onDayDoubleClick={onDayDoubleClick}
               renderDayContent={renderDayContent}
+              renderDayBadge={renderDayBadge}
+              getDayCellClassName={getDayCellClassName}
+              getDayNumberRing={getDayNumberRing}
+              dayCellMinHeight={dayCellMinHeight}
+              suppressHolidayChrome={suppressHolidayChrome}
             />
           ))}
         </div>

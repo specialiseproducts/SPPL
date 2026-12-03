@@ -48,3 +48,72 @@ export interface CreatePayrollLeaveRequestBody {
   reason: string;
   advanceNoticeAcknowledged?: boolean;
 }
+
+/** Phase 2 — monthly attendance */
+export type PayrollAttendanceMonthStatus = 'Draft' | 'Finalized' | string;
+export type PayrollAttendanceLeaveComparison =
+  | 'none'
+  | 'approved_full'
+  | 'approved_half'
+  | 'unapproved_leave'
+  | string;
+
+export interface PayrollAttendanceMonth {
+  monthRecordId: string;
+  managerCode: string;
+  managerName?: string;
+  year: number;
+  month: number;
+  monthKey: string;
+  status: PayrollAttendanceMonthStatus;
+  fileName?: string;
+  reportMonthLabel?: string;
+  importBatchId?: string;
+  employeeCount?: number;
+  dayCount?: number;
+  missingPunchCount?: number;
+  unapprovedLeaveCount?: number;
+  importedBy?: string;
+  importedAt?: string | null;
+  finalizedBy?: string | null;
+  finalizedAt?: string | null;
+  workflowStep?: 'upload' | 'missing' | 'review' | 'finalize' | string | null;
+  selectedEmployeeCode?: string | null;
+  reviewedEmployeeCodes?: string[];
+  draftSavedAt?: string | null;
+  draftSavedBy?: string | null;
+}
+
+export interface PayrollAttendanceDay {
+  attendanceId: string;
+  managerCode: string;
+  employeeCode: string;
+  employeeName: string;
+  biometricCode?: string;
+  attendanceDate: string;
+  monthKey: string;
+  originalInTime?: string | null;
+  originalOutTime?: string | null;
+  inTime?: string | null;
+  outTime?: string | null;
+  inTimeDisplay?: string;
+  outTimeDisplay?: string;
+  workMinutes?: number | null;
+  workDurationLabel?: string;
+  sourceStatus?: string;
+  hasMissingPunch?: boolean;
+  isCorrected?: boolean;
+  leaveComparison?: PayrollAttendanceLeaveComparison;
+  approvedLeaveType?: string | null;
+  approvedLeaveHalfPeriod?: string | null;
+  monthStatus?: PayrollAttendanceMonthStatus;
+}
+
+export interface PayrollAttendanceEmployeeSummary {
+  employeeCode: string;
+  employeeName: string;
+  biometricCode?: string;
+  dayCount: number;
+  missingPunchCount: number;
+  unapprovedLeaveCount: number;
+}

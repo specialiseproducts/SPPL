@@ -1,5 +1,6 @@
 import * as PayrollTeamService from '../services/payrollTeam.service.js';
 import * as PayrollLeaveService from '../services/payrollLeave.service.js';
+import * as PayrollAttendanceService from '../services/payrollAttendance.service.js';
 import { DEFAULT_QUERY_LIMIT } from '../utils/dynamoPagination.js';
 import log from '../utils/logger.js';
 
@@ -174,6 +175,108 @@ export const rejectLeaveRequest = async (req, res, next) => {
     res.status(200).json({ success: true, data });
   } catch (error) {
     log.error('Payroll rejectLeaveRequest error:', error);
+    next(error);
+  }
+};
+
+export const importAttendanceMonth = async (req, res, next) => {
+  try {
+    const data = await PayrollAttendanceService.importAttendanceMonth(
+      req.body || {},
+      req.user,
+      req.effectiveRole,
+    );
+    const status = data?.imported ? 201 : 200;
+    res.status(status).json({ success: Boolean(data?.success !== false), data });
+  } catch (error) {
+    log.error('Payroll importAttendanceMonth error:', error);
+    next(error);
+  }
+};
+
+export const getAttendanceMonth = async (req, res, next) => {
+  try {
+    const data = await PayrollAttendanceService.getAttendanceMonth(
+      req.query || {},
+      req.user,
+      req.effectiveRole,
+    );
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    log.error('Payroll getAttendanceMonth error:', error);
+    next(error);
+  }
+};
+
+export const getAttendanceEmployeeMonth = async (req, res, next) => {
+  try {
+    const data = await PayrollAttendanceService.getAttendanceEmployeeMonth(
+      req.params.employeeCode,
+      req.query || {},
+      req.user,
+      req.effectiveRole,
+    );
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    log.error('Payroll getAttendanceEmployeeMonth error:', error);
+    next(error);
+  }
+};
+
+export const updateAttendanceDay = async (req, res, next) => {
+  try {
+    const data = await PayrollAttendanceService.updateAttendanceDay(
+      req.params.id,
+      req.body || {},
+      req.user,
+      req.effectiveRole,
+    );
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    log.error('Payroll updateAttendanceDay error:', error);
+    next(error);
+  }
+};
+
+export const saveAttendanceDraft = async (req, res, next) => {
+  try {
+    const data = await PayrollAttendanceService.saveAttendanceDraft(
+      req.body || {},
+      req.user,
+      req.effectiveRole,
+    );
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    log.error('Payroll saveAttendanceDraft error:', error);
+    next(error);
+  }
+};
+
+export const finalizeAttendanceMonth = async (req, res, next) => {
+  try {
+    const data = await PayrollAttendanceService.finalizeAttendanceMonth(
+      req.body || {},
+      req.user,
+      req.effectiveRole,
+    );
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    log.error('Payroll finalizeAttendanceMonth error:', error);
+    next(error);
+  }
+};
+
+export const listFinalizedAttendanceForTeamCalendar = async (req, res, next) => {
+  try {
+    const data = await PayrollAttendanceService.listFinalizedAttendanceForTeamCalendar(
+      req.params.employeeCode,
+      req.query || {},
+      req.user,
+      req.effectiveRole,
+    );
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    log.error('Payroll listFinalizedAttendanceForTeamCalendar error:', error);
     next(error);
   }
 };

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import {
+  useFinalizedAttendanceQuery,
   useInvalidatePayrollQueries,
   usePayrollTeamMappingsQuery,
   useTeamMemberLeaveRequestsQuery,
@@ -16,9 +17,12 @@ import { isQueryColdLoading } from '../../utils/queryLoading';
 import type { PayrollLeaveRequest } from '../../types/payroll';
 import HolidayMonthCalendar from '../calendar/HolidayMonthCalendar';
 import type { HolidayCalendarDayCell } from '../calendar/holidayMonthGrid';
+import AttendanceMonthSummaryCards from './AttendanceMonthSummaryCards';
+import FinalizedAttendanceDayChip from './FinalizedAttendanceDayChip';
 import LeaveCalendarEventBlock from './LeaveCalendarEventBlock';
 import LeaveApprovalDetailDialog from './LeaveApprovalDetailDialog';
 import PayrollLeaveApprovalsPanel from './PayrollLeaveApprovalsPanel';
+import { buildAttendanceMonthSummary } from '../../utils/attendanceMonthSummary';
 
 /**
  * Payroll → Team Calendar.
@@ -42,6 +46,12 @@ export default function TeamCalendarTab() {
   const mappingsQuery = usePayrollTeamMappingsQuery();
   const employeesQuery = useEmployeesListQuery();
   const leaveQuery = useTeamMemberLeaveRequestsQuery(
+    selectedEmployeeCode,
+    year,
+    month,
+    Boolean(selectedEmployeeCode),
+  );
+  const attendanceQuery = useFinalizedAttendanceQuery(
     selectedEmployeeCode,
     year,
     month,
@@ -106,6 +116,19 @@ export default function TeamCalendarTab() {
   }, [selectedEmployeeCode, mappingsQuery.data, employeesQuery.data, managerCode]);
 
   const leaveRequests = leaveQuery.data ?? [];
+  const attendanceDays = attendanceQuery.data ?? [];
+
+  const attendanceByDate = useMemo(() => {
+    const map = new Map<string, (typeof attendanceDays)[number]>();
+    for (const day of attendanceDays) {
+      const key = String(day.attendanceDate || '').slice(0, 10);
+      if (!key) continue;
+      // API already returns Finalized-only; keep a defensive filter.
+      if (String(day.monthStatus || '').trim() !== 'Finalized') continue;
+      map.set(key, day);
+    }
+    return map;
+  }, [attendanceDays]);
 
   const leavesByDate = useMemo(() => {
     const map = new Map<string, PayrollLeaveRequest[]>();
@@ -138,7 +161,8 @@ export default function TeamCalendarTab() {
     (cell: HolidayCalendarDayCell) => {
       if (!cell.inMonth) return null;
       const dayLeaves = leavesByDate.get(cell.iso) ?? [];
-      if (dayLeaves.length === 0) return null;
+      const attendance = attendanceByDate.get(cell.iso);
+      if (dayLeaves.length === 0 && !attendance) return null;
       return (
         <div
           className="flex min-h-0 w-full min-w-0 flex-col items-stretch gap-1"
@@ -157,20 +181,58 @@ export default function TeamCalendarTab() {
               }}
             />
           ))}
+          {attendance ? (
+            <FinalizedAttendanceDayChip
+              day={attendance}
+              dateIso={cell.iso}
+              location={selectedEmployeeLocation}
+              compact={dayLeaves.length > 0}
+            />
+          ) : null}
         </div>
       );
     },
-    [leavesByDate],
+    [leavesByDate, attendanceByDate, selectedEmployeeLocation],
   );
 
   const isLoading =
     isQueryColdLoading(mappingsQuery) ||
     isQueryColdLoading(employeesQuery) ||
-    (Boolean(selectedEmployeeCode) && isQueryColdLoading(leaveQuery));
+    (Boolean(selectedEmployeeCode) &&
+      (isQueryColdLoading(leaveQuery) || isQueryColdLoading(attendanceQuery)));
+
+  const monthSummary = useMemo(() => {
+    if (isLoading || !selectedEmployeeCode) return null;
+    return buildAttendanceMonthSummary({
+      year,
+      month,
+      location: selectedEmployeeLocation,
+      attendanceDays,
+      leaveRequests,
+    });
+  }, [
+    isLoading,
+    selectedEmployeeCode,
+    year,
+    month,
+    selectedEmployeeLocation,
+    attendanceDays,
+    leaveRequests,
+  ]);
 
   return (
     <div className="w-full space-y-3 pb-6">
       <PayrollLeaveApprovalsPanel onDecided={refreshLeaves} />
+
+      <AttendanceMonthSummaryCards
+        summary={monthSummary}
+        loading={Boolean(selectedEmployeeCode) && isLoading}
+        emptyHint={
+          selectedEmployeeCode
+            ? 'Finalized monthly attendance is not available for this employee and month yet.'
+            : 'Select a team member to view monthly attendance summaries.'
+        }
+      />
 
       <HolidayMonthCalendar
         year={year}

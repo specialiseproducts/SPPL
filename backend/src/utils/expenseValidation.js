@@ -4,6 +4,8 @@
  * `expenseTravelAmount.js` and stored global rates.
  */
 
+import { resolveTransportSubCategoryAlias } from '../constants/expenseSubCategories.js';
+
 function isTransportLikeHead(expenseHead) {
   const head = String(expenseHead || '').trim();
   return head === 'Travel' || head === 'Transport';
@@ -14,26 +16,29 @@ export function isTravelCarOrBike(expenseHead, subCategory) {
   return isTransportLikeHead(expenseHead) && (sub === 'Car' || sub === 'Bike');
 }
 
+function normalizeTicketSub(subCategory) {
+  return resolveTransportSubCategoryAlias(String(subCategory || '').trim());
+}
+
 /**
- * Ticket modes sharing PNR + From/To form.
- * Legacy Travel: Flight / Bus / Taxi / Train
- * New Transport: Flight / Bus Ticket / Taxi / Train Ticket
+ * Ticket modes sharing From/To form (PNR is separate — see isTravelTicketWithPnr).
+ * Legacy Travel + Transport Bus/Train naming eras are supported.
  */
 export function isTravelTicketTransport(expenseHead, subCategory) {
   const head = String(expenseHead || '').trim();
-  const sub = String(subCategory || '').trim();
-  if (head === 'Travel') {
-    return sub === 'Flight' || sub === 'Bus' || sub === 'Taxi' || sub === 'Train';
-  }
-  if (head === 'Transport') {
-    return (
-      sub === 'Flight' ||
-      sub === 'Bus Ticket' ||
-      sub === 'Taxi' ||
-      sub === 'Train Ticket'
-    );
-  }
-  return false;
+  const sub = normalizeTicketSub(subCategory);
+  if (!isTransportLikeHead(head)) return false;
+  return sub === 'Flight' || sub === 'Bus' || sub === 'Taxi' || sub === 'Train';
+}
+
+/**
+ * PNR required only for Flight and Train (not Taxi / Auto / Bus).
+ */
+export function isTravelTicketWithPnr(expenseHead, subCategory) {
+  const head = String(expenseHead || '').trim();
+  const sub = normalizeTicketSub(subCategory);
+  if (!isTransportLikeHead(head)) return false;
+  return sub === 'Flight' || sub === 'Train';
 }
 
 export function isHotelBookingSelf(expenseHead, subCategory) {
@@ -46,12 +51,14 @@ export function isHotelBookingSelf(expenseHead, subCategory) {
 }
 
 export function assertTravelTicketTransportFields(data) {
-  const pnr = String(data.pnrNo ?? '').trim();
   const from = String(data.fromLocation ?? '').trim();
   const to = String(data.toLocation ?? '').trim();
-  if (!pnr) throw new Error('PNR No. is required for ticket transport expenses');
   if (!from) throw new Error('From is required for ticket transport expenses');
   if (!to) throw new Error('To is required for ticket transport expenses');
+  if (isTravelTicketWithPnr(data.expenseHead, data.subCategory)) {
+    const pnr = String(data.pnrNo ?? '').trim();
+    if (!pnr) throw new Error('PNR No. is required for Flight/Train ticket expenses');
+  }
 }
 
 export function isTravelOutstationAllowance(data) {
@@ -80,13 +87,18 @@ export function computeOutstationDuration(data) {
   return { durationHours, durationDays };
 }
 
-/** ₹ per hour for OutStation / Travel Allowance. */
-export const OUTSTATION_TRAVEL_ALLOWANCE_RATE_PER_HOUR = 20;
+/** ₹ per 24 calculated hours for OutStation / Travel Allowance. */
+export const OUTSTATION_TRAVEL_ALLOWANCE_PER_DAY = 250;
 
+/** @deprecated Prefer OUTSTATION_TRAVEL_ALLOWANCE_PER_DAY; kept for import compatibility. */
+export const OUTSTATION_TRAVEL_ALLOWANCE_RATE_PER_HOUR =
+  OUTSTATION_TRAVEL_ALLOWANCE_PER_DAY / 24;
+
+/** Travel Allowance = (Total Calculated Hours ÷ 24) × 250 */
 export function computeOutstationTravelAllowanceAmount(durationHours) {
   const hours = Number(durationHours);
   if (!Number.isFinite(hours) || hours < 0) return null;
-  return Math.round(hours * OUTSTATION_TRAVEL_ALLOWANCE_RATE_PER_HOUR * 100) / 100;
+  return Math.round((hours / 24) * OUTSTATION_TRAVEL_ALLOWANCE_PER_DAY * 100) / 100;
 }
 
 export function assertTravelCarBikeFields(data) {
@@ -130,6 +142,7 @@ export function assertHotelSelfStayDates(data) {
 
 /**
  * Enforce conditional fields and amount rules on a fully merged expense row.
+ * Amount may be negative (refunds). Zero remains invalid for manual amounts.
  */
 export function validateExpenseBusinessRules(merged) {
   const head = merged?.expenseHead;
@@ -161,7 +174,7 @@ export function validateExpenseBusinessRules(merged) {
     assertHotelSelfStayDates(merged);
   }
 
-  if (Number.isNaN(amountNum) || amountNum <= 0) {
-    throw new Error('amount must be a positive number');
+  if (!Number.isFinite(amountNum) || amountNum === 0) {
+    throw new Error('amount must be a non-zero number (negative values allowed for refunds)');
   }
 }

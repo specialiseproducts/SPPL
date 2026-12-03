@@ -32,6 +32,7 @@ import {
   validateExpenseBusinessRules,
   isTravelCarOrBike,
   isTravelTicketTransport,
+  isTravelTicketWithPnr,
   isHotelBookingSelf,
   isTravelOutstationAllowance,
   computeOutstationDuration,
@@ -408,7 +409,7 @@ export const createExpense = async (expenseData, documents = [], authUser = null
         throw new Error('Service Provider Name is required');
       }
       if (!billNumber) {
-        throw new Error('Bill Number is required');
+        throw new Error('Invoice Number is required');
       }
     }
     if (!date && hotelSelf) {
@@ -482,7 +483,7 @@ export const createExpense = async (expenseData, documents = [], authUser = null
       );
     }
 
-    if (pnrNo) {
+    if (pnrNo && isTravelTicketWithPnr(expenseHead, subCategory || '')) {
       travelExtras.pnrNo = pnrNo;
     }
     if (fromLoc) {
@@ -604,7 +605,7 @@ export const createExpense = async (expenseData, documents = [], authUser = null
     if (showCompanyGstInField(expenseHead, subCategory || '')) {
       const gst = trimText(raw.companyGstIn);
       if (gst !== 'Yes' && gst !== 'No') {
-        throw new Error('Did you give Company GSTIN? is required (Yes or No)');
+        throw new Error("Company's GSTIN added in the Invoice is required (Yes or No)");
       }
       companyGstIn = gst;
     }
@@ -880,14 +881,22 @@ export const updateExpense = async (expenseId, updateData, authUser = null, effe
     if (!isTravelCarOrBike(merged.expenseHead, mergedSub)) {
       updatePayload.fuelType = '';
     }
-    if (!isTravelTicketTransport(merged.expenseHead, mergedSub)) {
-      updatePayload.pnrNo = '';
+    // Preserve historical PNR on Taxi/Auto/Bus (and other non-PNR modes). Only clear when
+    // the expense leaves a Flight/Train subcategory that previously required PNR.
+    {
+      const wasWithPnr = isTravelTicketWithPnr(existing.expenseHead, existing.subCategory);
+      const nowWithPnr = isTravelTicketWithPnr(merged.expenseHead, mergedSub);
+      if (!nowWithPnr && wasWithPnr) {
+        updatePayload.pnrNo = '';
+      } else if (!nowWithPnr) {
+        delete updatePayload.pnrNo;
+      }
     }
 
     if (showCompanyGstInField(merged.expenseHead, mergedSub)) {
       const gst = trimText(updatePayload.companyGstIn ?? merged.companyGstIn);
       if (gst !== 'Yes' && gst !== 'No') {
-        throw new Error('Did you give Company GSTIN? is required (Yes or No)');
+        throw new Error("Company's GSTIN added in the Invoice is required (Yes or No)");
       }
       updatePayload.companyGstIn = gst;
     }
@@ -921,8 +930,36 @@ export const updateExpense = async (expenseId, updateData, authUser = null, effe
 
     validateExpenseBusinessRules(merged);
 
+    const replacementDocs =
+      Array.isArray(updatePayload.documents) && updatePayload.documents.length > 0
+        ? updatePayload.documents.filter((d) => d && String(d.fileUrl || '').trim() !== '')
+        : [];
+
     log.info('Updating expense:', { routeOrClientId: expenseId, dynamoKey: canonicalExpenseId });
     const updated = await ExpenseModel.updateExpense(canonicalExpenseId, updatePayload);
+
+    // After expense row is updated with the new document reference, replace ExpenseDocuments
+    // rows so table storage matches the inline documents (do not delete old rows first).
+    if (replacementDocs.length > 0) {
+      const previousDocs = await ExpenseDocumentsModel.getDocumentsByExpenseId(canonicalExpenseId);
+      for (const doc of replacementDocs) {
+        await ExpenseDocumentsModel.createDocument({
+          expenseId: canonicalExpenseId,
+          fileName: doc.fileName || 'document',
+          fileUrl: doc.fileUrl,
+          created_by_employee_code:
+            authUser?.employeeCode || existing.created_by_employee_code || '',
+          created_by_name: authUser?.fullName || existing.created_by_name || '',
+          created_by_role: authUser?.role || existing.created_by_role || '',
+        });
+      }
+      for (const d of previousDocs || []) {
+        if (d?.documentId) {
+          await ExpenseDocumentsModel.deleteDocument(d.documentId);
+        }
+      }
+    }
+
     await logActivity({
       actorEmployeeCode: authUser?.employeeCode || '',
       actorName: authUser?.fullName || '',

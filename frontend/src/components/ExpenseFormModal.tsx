@@ -18,11 +18,13 @@ import {
   EXPENSE_HEADS,
   getSubcategoriesForHead,
   isCanonicalExpenseHead,
+  isValidSubCategoryForHead,
   showCompanyGstInField,
 } from '../constants/expenseSubCategories';
 import {
   isTravelCarOrBike,
   isTravelTicketTransport,
+  isTravelTicketWithPnr,
   isHotelBookingSelf,
   computeTravelCarBikeRupeeAmount,
   formatTravelCarBikeAmountField,
@@ -42,6 +44,7 @@ import {
 } from '../hooks/expenses/useExpensesQueries';
 import { resolveMasterDisplayValue } from '../utils/expenseMasterNormalize';
 import { cn } from './ui/utils';
+import '../styles/expenseCreateForm.css';
 
 interface ExpenseFormModalProps {
   isOpen: boolean;
@@ -71,7 +74,25 @@ const CURRENCY_OPTIONS: { value: InternationalCurrency; label: string }[] = [
 const SUB_CATEGORY_UNSET = '__unset__';
 const FUEL_TYPE_UNSET = '__fuel_unset__';
 const SUPPORTING_FILE_EXT = /\.(doc|docx|pdf|jpg|jpeg|png|xls|xlsx)$/i;
-const AMOUNT_INPUT_PATTERN = /^\d*(\.\d{0,2})?$/;
+const AMOUNT_INPUT_PATTERN = /^-?\d*(\.\d{0,2})?$/;
+const EXPENSE_FILE_INPUT_CLASS =
+  'flex h-10 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:mr-3 file:rounded file:border-0 file:bg-sky-100 file:px-3 file:py-1.5 file:text-base file:font-semibold file:text-sky-800 hover:file:bg-sky-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300';
+/** Create form layout classes — see styles/expenseCreateForm.css */
+const CREATE_FORM_GRID = 'expense-create-form-grid';
+const CREATE_FIELD_SHELL = 'expense-create-field';
+const CREATE_FIELD_ROW = 'expense-create-field-row';
+const CREATE_FIELD_LABEL = 'expense-create-field-label';
+const CREATE_FIELD_CONTROL = 'expense-create-field-control';
+const CREATE_FIELD_HINT = 'expense-create-field-hint';
+const CREATE_FIELD_HINT_OK = 'expense-create-field-hint expense-create-field-hint-ok';
+
+/** Keep required `*` glued to the last label word (never alone on the next line). */
+function withRequiredMark(label: string, required = true): string {
+  const base = String(label ?? '')
+    .replace(/\s*\*$/u, '')
+    .trimEnd();
+  return required ? `${base}\u00A0*` : base;
+}
 
 const emptyForm: {
   expenseHead: string;
@@ -116,7 +137,7 @@ const emptyForm: {
   kilometers: '',
   stayDateFrom: '',
   stayDateTo: '',
-  supportingDocument: 'No' as 'Yes' | 'No',
+  supportingDocument: 'Yes' as 'Yes' | 'No',
   fuelType: FUEL_TYPE_UNSET,
   outStation: 'No' as 'Yes' | 'No',
   arrivalDate: '',
@@ -126,10 +147,10 @@ const emptyForm: {
 };
 
 function amountFieldLabel(currency: InternationalCurrency | 'INR' | null): string {
-  if (currency === 'USD') return 'Amount (USD $) *';
-  if (currency === 'GBP') return 'Amount (GBP £) *';
-  if (currency === 'EUR') return 'Amount (EUR €) *';
-  return 'Amount (Rs) *';
+  if (currency === 'USD') return withRequiredMark('Amount (USD $)');
+  if (currency === 'GBP') return withRequiredMark('Amount (GBP £)');
+  if (currency === 'EUR') return withRequiredMark('Amount (EUR €)');
+  return withRequiredMark('Amount (Rs)');
 }
 
 function internationalCurrencyDescription(currency: InternationalCurrency): string {
@@ -140,10 +161,11 @@ function internationalCurrencyDescription(currency: InternationalCurrency): stri
 
 function isValidAmountText(value: string): boolean {
   const trimmed = value.trim();
-  if (!trimmed) return false;
-  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return false;
+  if (!trimmed || trimmed === '-' || trimmed === '.' || trimmed === '-.') return false;
+  if (!/^-?\d+(\.\d{1,2})?$/.test(trimmed)) return false;
   const n = Number(trimmed);
-  return Number.isFinite(n) && n > 0;
+  // Allow negative refunds; reject zero (unchanged business rule).
+  return Number.isFinite(n) && n !== 0;
 }
 
 export default function ExpenseFormModal({
@@ -245,6 +267,9 @@ export default function ExpenseFormModal({
     isTravelCarOrBike(formData.expenseHead, effectiveSubCategory) && Boolean(effectiveSubCategory);
   const showTicketTransport =
     isTravelTicketTransport(formData.expenseHead, effectiveSubCategory) &&
+    Boolean(effectiveSubCategory);
+  const showTicketPnr =
+    isTravelTicketWithPnr(formData.expenseHead, effectiveSubCategory) &&
     Boolean(effectiveSubCategory);
   const isOutstationTravel = formData.expenseHead === 'Travel' && formData.outStation === 'Yes';
   const showHotelStay = isHotelBookingSelf(formData.expenseHead, effectiveSubCategory);
@@ -430,14 +455,14 @@ export default function ExpenseFormModal({
         toast.error('Please select a sub category');
         return;
       }
-      if (!getSubcategoriesForHead(formData.expenseHead).includes(sub)) {
+      if (!isValidSubCategoryForHead(formData.expenseHead, sub)) {
         toast.error('Sub category does not match expense head');
         return;
       }
     }
 
     if (showTicketTransport && !isOutstationTravel) {
-      if (!formData.pnrNo.trim()) {
+      if (showTicketPnr && !formData.pnrNo.trim()) {
         toast.error('Please enter PNR No.');
         return;
       }
@@ -628,7 +653,7 @@ export default function ExpenseFormModal({
           : [],
       ...(showTicketTransport && !isOutstationTravel
         ? {
-            pnrNo: formData.pnrNo.trim(),
+            ...(showTicketPnr ? { pnrNo: formData.pnrNo.trim() } : {}),
             fromLocation: formData.fromLocation.trim(),
             toLocation: formData.toLocation.trim(),
           }
@@ -781,408 +806,515 @@ export default function ExpenseFormModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Create New Expense Record</DialogTitle>
-          <DialogDescription>
+      <DialogContent
+        className={cn(
+          // Override DialogContent default `grid` + fixed centering height stretch.
+          '!flex !h-auto !max-h-[92vh] !w-[min(98vw,1600px)] !max-w-[1600px] !flex-col !gap-0 overflow-hidden !p-0 sm:!max-w-[1600px]',
+        )}
+        style={{
+          width: 'min(98vw, 1600px)',
+          maxWidth: '1600px',
+          height: 'auto',
+          maxHeight: '92vh',
+        }}
+      >
+        <div className="flex w-full shrink-0 flex-col gap-1 border-b border-gray-200 px-6 py-3 pr-12">
+          <DialogTitle className="text-left text-lg font-semibold leading-none">
+            Create New Expense Record
+          </DialogTitle>
+          <DialogDescription className="text-left">
             {createKind === 'traveling'
               ? 'Traveling Allowances — OutStation travel form'
               : createKind === 'international' && internationalCurrency
                 ? `International Expense — ${internationalCurrencyDescription(internationalCurrency)}`
                 : 'Fill in the expense details below'}
           </DialogDescription>
-        </DialogHeader>
+        </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="expense_head">Expense Head *</Label>
-              {travelingLocked ? (
-                <Input id="expense_head" value="Traveling Allowances" disabled className="bg-gray-50" />
-              ) : (
-                <Select
-                  value={formData.expenseHead}
-                  onValueChange={(value) =>
-                    setFormData({
-                      ...formData,
-                      expenseHead: value,
-                      subCategory: SUB_CATEGORY_UNSET,
-                      companyGstIn: '',
-                      fromLocation: '',
-                      toLocation: '',
-                      returnType: '',
-                      kilometers: '',
-                      stayDateFrom: '',
-                      stayDateTo: '',
-                      fuelType: FUEL_TYPE_UNSET,
-                      pnrNo: '',
-                      outStation: 'No',
-                      arrivalDate: '',
-                      arrivalTime: '',
-                      departureDate: '',
-                      departureTime: '',
-                      amount: isTravelCarOrBike(value, '') ? '0' : formData.amount,
-                    })
-                  }
-                >
-                  <SelectTrigger id="expense_head">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {EXPENSE_HEADS.map((head) => (
-                      <SelectItem key={head} value={head}>
-                        {head}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-
-            {travelingLocked ? (
-              <div className="space-y-2">
-                <Label htmlFor="out_station">OutStation (more than 100km) *</Label>
-                <Input id="out_station" value="Yes" disabled className="bg-gray-50" />
-              </div>
-            ) : null}
-
-            {!isOutstationTravel ? (
-            <div className="space-y-2">
-              <Label htmlFor="sub_category">
-                Sub Category{!subCategoryDisabled ? ' *' : ''}
-              </Label>
-              <Select
-                value={formData.subCategory}
-                onValueChange={(value) => {
-                  const wasTravelDetail = isTravelCarOrBike(
-                    formData.expenseHead,
-                    effectiveSubCategory,
-                  );
-                  const willTravelDetail = isTravelCarOrBike(formData.expenseHead, value);
-                  const wasTicketTransport = isTravelTicketTransport(
-                    formData.expenseHead,
-                    effectiveSubCategory,
-                  );
-                  const willTicketTransport = isTravelTicketTransport(formData.expenseHead, value);
-                  const wasHotelSelf = isHotelBookingSelf(
-                    formData.expenseHead,
-                    effectiveSubCategory,
-                  );
-                  const willHotelSelf = isHotelBookingSelf(formData.expenseHead, value);
-                  setFormData({
-                    ...formData,
-                    subCategory: value,
-                    companyGstIn: showCompanyGstInField(formData.expenseHead, value)
-                      ? formData.companyGstIn
-                      : '',
-                    ...(wasTravelDetail && !willTravelDetail
-                      ? {
-                          fromLocation: '',
-                          toLocation: '',
-                          returnType: '',
-                          kilometers: '',
-                          fuelType: FUEL_TYPE_UNSET,
-                          amount: formData.amount === '0' ? '' : formData.amount,
-                          serviceProvider: '',
-                          billNumber: '',
-                          supportingDocument: 'No' as const,
-                        }
-                      : {}),
-                    ...(willTravelDetail && !wasTravelDetail
-                      ? {
-                          amount: '0',
-                          fuelType: FUEL_TYPE_UNSET,
-                          serviceProvider: '',
-                          billNumber: '',
-                          supportingDocument: 'No' as const,
-                          pnrNo: '',
-                        }
-                      : {}),
-                    ...(wasTicketTransport && !willTicketTransport
-                      ? {
-                          pnrNo: '',
-                          fromLocation: '',
-                          toLocation: '',
-                        }
-                      : {}),
-                    ...(willTicketTransport && !wasTicketTransport
-                      ? {
-                          location: '',
-                          pnrNo: '',
-                          fromLocation: '',
-                          toLocation: '',
-                        }
-                      : {}),
-                    ...(wasHotelSelf && !willHotelSelf
-                      ? { stayDateFrom: '', stayDateTo: '' }
-                      : {}),
-                    ...(willHotelSelf && !wasHotelSelf ? { date: '' } : {}),
-                  });
-                }}
-                disabled={subCategoryDisabled}
-              >
-                <SelectTrigger id="sub_category" className={subCategoryDisabled ? 'opacity-70' : ''}>
-                  <SelectValue placeholder="Select Sub Category" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={SUB_CATEGORY_UNSET} disabled className="text-muted-foreground">
-                    Select sub category
-                  </SelectItem>
-                  {subCategoryOptions.map((opt) => (
-                    <SelectItem key={opt} value={opt}>
-                      {opt}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            ) : null}
-
-            {isOutstationTravel ? (
-              <>
-                <div className="space-y-2">
-                  <Label htmlFor="arrival_date">Arrival Date *</Label>
-                  <Input
-                    id="arrival_date"
-                    type="date"
-                    value={formData.arrivalDate}
-                    onChange={(e) => setFormData({ ...formData, arrivalDate: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="arrival_time">Arrival Time *</Label>
-                  <Input
-                    id="arrival_time"
-                    type="time"
-                    value={formData.arrivalTime}
-                    onChange={(e) => setFormData({ ...formData, arrivalTime: e.target.value })}
-                  />
-                </div>
-                <div className="min-h-[5.5rem] space-y-2 sm:col-span-2">
-                  <Label htmlFor="arrival_screenshot">Upload Screenshot *</Label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      id="arrival_screenshot"
-                      type="file"
-                      accept=".jpg,.jpeg,.png"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0] ?? null;
-                        if (f && !isOutstationScreenshotFile(f)) {
-                          toast.error('Invalid file type. Allowed: JPG, JPEG, PNG');
-                          e.target.value = '';
-                          setArrivalScreenshot(null);
-                          return;
-                        }
-                        setArrivalScreenshot(f);
-                      }}
-                      className="flex h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-sm file:font-medium"
+        <form
+          onSubmit={handleSubmit}
+          className="flex min-h-0 max-h-[calc(92vh-8.5rem)] flex-col overflow-hidden"
+        >
+          <div className="min-h-0 overflow-x-hidden overflow-y-auto px-6 py-4">
+            <div className={CREATE_FORM_GRID}>
+              {/* 1. Date */}
+              {!isOutstationTravel && !showHotelStay ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="date" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('Date')}
+                    </Label>
+                    <Input
+                      id="date"
+                      type="date"
+                      className={CREATE_FIELD_CONTROL}
+                      value={formData.date}
+                      onChange={(e) => setFormData({ ...formData, date: e.target.value })}
                     />
-                    <Upload className="h-5 w-5 shrink-0 text-gray-400" />
                   </div>
-                  <p className="text-xs text-gray-500">JPG, JPEG, PNG — arrival date &amp; time proof</p>
-                  {arrivalScreenshot ? (
-                    <p className="text-xs text-green-600">✓ {arrivalScreenshot.name}</p>
-                  ) : null}
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="departure_date">Departure Date (last) *</Label>
-                  <Input
-                    id="departure_date"
-                    type="date"
-                    value={formData.departureDate}
-                    onChange={(e) => setFormData({ ...formData, departureDate: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="departure_time">Departure Time *</Label>
-                  <Input
-                    id="departure_time"
-                    type="time"
-                    value={formData.departureTime}
-                    onChange={(e) => setFormData({ ...formData, departureTime: e.target.value })}
-                  />
-                </div>
-                <div className="min-h-[5.5rem] space-y-2 sm:col-span-2">
-                  <Label htmlFor="departure_screenshot">Upload Screenshot *</Label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      id="departure_screenshot"
-                      type="file"
-                      accept=".jpg,.jpeg,.png"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0] ?? null;
-                        if (f && !isOutstationScreenshotFile(f)) {
-                          toast.error('Invalid file type. Allowed: JPG, JPEG, PNG');
-                          e.target.value = '';
-                          setDepartureScreenshot(null);
-                          return;
+              ) : null}
+
+              {/* 2. Expense Head — hidden for Traveling Allowances (still auto-set to Travel) */}
+              {!travelingLocked ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="expense_head" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('Expense Head')}
+                    </Label>
+                    <div className={CREATE_FIELD_CONTROL}>
+                      <Select
+                        value={formData.expenseHead}
+                        onValueChange={(value) =>
+                          setFormData({
+                            ...formData,
+                            expenseHead: value,
+                            subCategory: SUB_CATEGORY_UNSET,
+                            companyGstIn: '',
+                            fromLocation: '',
+                            toLocation: '',
+                            returnType: '',
+                            kilometers: '',
+                            stayDateFrom: '',
+                            stayDateTo: '',
+                            fuelType: FUEL_TYPE_UNSET,
+                            pnrNo: '',
+                            outStation: 'No',
+                            arrivalDate: '',
+                            arrivalTime: '',
+                            departureDate: '',
+                            departureTime: '',
+                            amount: isTravelCarOrBike(value, '') ? '0' : formData.amount,
+                          })
                         }
-                        setDepartureScreenshot(f);
-                      }}
-                      className="flex h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-sm file:font-medium"
-                    />
-                    <Upload className="h-5 w-5 shrink-0 text-gray-400" />
+                      >
+                        <SelectTrigger id="expense_head" className="w-full min-w-0">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {EXPENSE_HEADS.map((head) => (
+                            <SelectItem key={head} value={head}>
+                              {head}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
-                  <p className="text-xs text-gray-500">JPG, JPEG, PNG — departure date &amp; time proof</p>
-                  {departureScreenshot ? (
-                    <p className="text-xs text-green-600">✓ {departureScreenshot.name}</p>
-                  ) : null}
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="outstation_amount">{amountFieldLabel('INR')}</Label>
-                  <Input
-                    id="outstation_amount"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="Auto calculated"
-                    value={formData.amount}
-                    disabled
-                    readOnly
-                    className="bg-gray-50"
-                  />
-                  <p className="text-xs text-gray-500">
-                    Auto-calculated as Total Hours × ₹20.
-                  </p>
+              ) : null}
+
+              {/* 3. Sub Category */}
+              {!isOutstationTravel ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="sub_category" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('Sub Category', !subCategoryDisabled)}
+                    </Label>
+                    <div className={CREATE_FIELD_CONTROL}>
+                      <Select
+                        value={formData.subCategory}
+                        onValueChange={(value) => {
+                          const wasTravelDetail = isTravelCarOrBike(
+                            formData.expenseHead,
+                            effectiveSubCategory,
+                          );
+                          const willTravelDetail = isTravelCarOrBike(formData.expenseHead, value);
+                          const wasTicketTransport = isTravelTicketTransport(
+                            formData.expenseHead,
+                            effectiveSubCategory,
+                          );
+                          const willTicketTransport = isTravelTicketTransport(
+                            formData.expenseHead,
+                            value,
+                          );
+                          const willTicketPnr = isTravelTicketWithPnr(formData.expenseHead, value);
+                          const wasHotelSelf = isHotelBookingSelf(
+                            formData.expenseHead,
+                            effectiveSubCategory,
+                          );
+                          const willHotelSelf = isHotelBookingSelf(formData.expenseHead, value);
+                          setFormData({
+                            ...formData,
+                            subCategory: value,
+                            companyGstIn: showCompanyGstInField(formData.expenseHead, value)
+                              ? formData.companyGstIn
+                              : '',
+                            ...(wasTravelDetail && !willTravelDetail
+                              ? {
+                                  fromLocation: '',
+                                  toLocation: '',
+                                  returnType: '',
+                                  kilometers: '',
+                                  fuelType: FUEL_TYPE_UNSET,
+                                  amount: formData.amount === '0' ? '' : formData.amount,
+                                  serviceProvider: '',
+                                  billNumber: '',
+                                  supportingDocument: 'Yes' as const,
+                                }
+                              : {}),
+                            ...(willTravelDetail && !wasTravelDetail
+                              ? {
+                                  amount: '0',
+                                  fuelType: FUEL_TYPE_UNSET,
+                                  serviceProvider: '',
+                                  billNumber: '',
+                                  supportingDocument: 'No' as const,
+                                  pnrNo: '',
+                                }
+                              : {}),
+                            ...(wasTicketTransport && !willTicketTransport
+                              ? {
+                                  pnrNo: '',
+                                  fromLocation: '',
+                                  toLocation: '',
+                                }
+                              : {}),
+                            ...(willTicketTransport && !wasTicketTransport
+                              ? {
+                                  location: '',
+                                  pnrNo: willTicketPnr ? formData.pnrNo : '',
+                                  fromLocation: '',
+                                  toLocation: '',
+                                }
+                              : {}),
+                            ...(!willTicketPnr ? { pnrNo: '' } : {}),
+                            ...(wasHotelSelf && !willHotelSelf
+                              ? { stayDateFrom: '', stayDateTo: '' }
+                              : {}),
+                            ...(willHotelSelf && !wasHotelSelf ? { date: '' } : {}),
+                          });
+                        }}
+                        disabled={subCategoryDisabled}
+                      >
+                        <SelectTrigger
+                          id="sub_category"
+                          className={cn('w-full min-w-0', subCategoryDisabled ? 'opacity-70' : '')}
+                        >
+                          <SelectValue placeholder="Select Sub Category" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem
+                            value={SUB_CATEGORY_UNSET}
+                            disabled
+                            className="text-muted-foreground"
+                          >
+                            Select sub category
+                          </SelectItem>
+                          {subCategoryOptions.map((opt) => (
+                            <SelectItem key={opt} value={opt}>
+                              {opt}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
                 </div>
-              </>
-            ) : showTicketTransport ? (
-              <>
-                <div className="space-y-2">
-                  <Label htmlFor="pnr_no">PNR No. *</Label>
-                  <Input
-                    id="pnr_no"
-                    value={formData.pnrNo}
-                    onChange={(e) => setFormData({ ...formData, pnrNo: e.target.value })}
-                    placeholder="Enter PNR No."
-                  />
+              ) : null}
+
+              {/* OutStation is auto-set to Yes for Traveling Allowances — hidden from create UI */}
+
+              {isOutstationTravel ? (
+                <>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="arrival_date" className={CREATE_FIELD_LABEL}>
+                        {withRequiredMark('Arrival Date')}
+                      </Label>
+                      <Input
+                        id="arrival_date"
+                        type="date"
+                        className={CREATE_FIELD_CONTROL}
+                        value={formData.arrivalDate}
+                        onChange={(e) => setFormData({ ...formData, arrivalDate: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="arrival_time" className={CREATE_FIELD_LABEL}>
+                        {withRequiredMark('Arrival Time')}
+                      </Label>
+                      <Input
+                        id="arrival_time"
+                        type="time"
+                        className={CREATE_FIELD_CONTROL}
+                        value={formData.arrivalTime}
+                        onChange={(e) => setFormData({ ...formData, arrivalTime: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="arrival_screenshot" className={CREATE_FIELD_LABEL}>
+                        {withRequiredMark('Upload Screenshot')}
+                      </Label>
+                      <div className={cn(CREATE_FIELD_CONTROL, 'flex items-center gap-2')}>
+                        <input
+                          id="arrival_screenshot"
+                          type="file"
+                          accept=".jpg,.jpeg,.png"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] ?? null;
+                            if (f && !isOutstationScreenshotFile(f)) {
+                              toast.error('Invalid file type. Allowed: JPG, JPEG, PNG');
+                              e.target.value = '';
+                              setArrivalScreenshot(null);
+                              return;
+                            }
+                            setArrivalScreenshot(f);
+                          }}
+                          className={EXPENSE_FILE_INPUT_CLASS}
+                        />
+                        <Upload className="h-5 w-5 shrink-0 text-gray-400" />
+                      </div>
+                    </div>
+                    <p className={CREATE_FIELD_HINT}>JPG, JPEG, PNG — arrival date &amp; time proof</p>
+                    {arrivalScreenshot ? (
+                      <p className={CREATE_FIELD_HINT_OK}>✓ {arrivalScreenshot.name}</p>
+                    ) : null}
+                  </div>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="departure_date" className={CREATE_FIELD_LABEL}>
+                        {withRequiredMark('Departure Date (last)')}
+                      </Label>
+                      <Input
+                        id="departure_date"
+                        type="date"
+                        className={CREATE_FIELD_CONTROL}
+                        value={formData.departureDate}
+                        onChange={(e) => setFormData({ ...formData, departureDate: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="departure_time" className={CREATE_FIELD_LABEL}>
+                        {withRequiredMark('Departure Time')}
+                      </Label>
+                      <Input
+                        id="departure_time"
+                        type="time"
+                        className={CREATE_FIELD_CONTROL}
+                        value={formData.departureTime}
+                        onChange={(e) => setFormData({ ...formData, departureTime: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="departure_screenshot" className={CREATE_FIELD_LABEL}>
+                        {withRequiredMark('Upload Screenshot')}
+                      </Label>
+                      <div className={cn(CREATE_FIELD_CONTROL, 'flex items-center gap-2')}>
+                        <input
+                          id="departure_screenshot"
+                          type="file"
+                          accept=".jpg,.jpeg,.png"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] ?? null;
+                            if (f && !isOutstationScreenshotFile(f)) {
+                              toast.error('Invalid file type. Allowed: JPG, JPEG, PNG');
+                              e.target.value = '';
+                              setDepartureScreenshot(null);
+                              return;
+                            }
+                            setDepartureScreenshot(f);
+                          }}
+                          className={EXPENSE_FILE_INPUT_CLASS}
+                        />
+                        <Upload className="h-5 w-5 shrink-0 text-gray-400" />
+                      </div>
+                    </div>
+                    <p className={CREATE_FIELD_HINT}>JPG, JPEG, PNG — departure date &amp; time proof</p>
+                    {departureScreenshot ? (
+                      <p className={CREATE_FIELD_HINT_OK}>✓ {departureScreenshot.name}</p>
+                    ) : null}
+                  </div>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="outstation_amount" className={CREATE_FIELD_LABEL}>
+                        {amountFieldLabel('INR')}
+                      </Label>
+                      <Input
+                        id="outstation_amount"
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="Auto calculated"
+                        value={formData.amount}
+                        disabled
+                        readOnly
+                        className={cn(CREATE_FIELD_CONTROL, 'bg-gray-50')}
+                      />
+                    </div>
+                    <p className={CREATE_FIELD_HINT}>
+                      Auto-calculated as (Total Hours ÷ 24) × ₹250.
+                    </p>
+                  </div>
+                </>
+              ) : null}
+
+              {!isOutstationTravel ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="purpose" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('Purpose')}
+                    </Label>
+                    <Input
+                      id="purpose"
+                      className={CREATE_FIELD_CONTROL}
+                      placeholder="Enter purpose of expense"
+                      value={formData.purpose}
+                      onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
+                    />
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="date">Date *</Label>
-                  <Input
-                    id="date"
-                    type="date"
-                    value={formData.date}
-                    onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="amount">{amountFieldLabel(activeCurrency)}</Label>
-                  <Input
-                    id="amount"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    value={formData.amount}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      if (next === '' || AMOUNT_INPUT_PATTERN.test(next)) {
-                        setFormData({ ...formData, amount: next });
-                      }
-                    }}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="from_location_ticket">From *</Label>
-                  <Input
-                    id="from_location_ticket"
-                    placeholder="From"
-                    value={formData.fromLocation}
-                    onChange={(e) => setFormData({ ...formData, fromLocation: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="to_location_ticket">To *</Label>
-                  <Input
-                    id="to_location_ticket"
-                    placeholder="To"
-                    value={formData.toLocation}
-                    onChange={(e) => setFormData({ ...formData, toLocation: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
+              ) : null}
+
+              {!isOutstationTravel ? (
+                <div className={CREATE_FIELD_SHELL}>
                   <ExpenseSearchableCombobox
-                    id="location_ticket"
-                    label="City *"
+                    id="location"
+                    label={withRequiredMark('City')}
+                    layout="inline"
                     placeholder="Enter city"
                     value={formData.location}
                     options={locationOptions}
                     onChange={(value) => setFormData({ ...formData, location: value })}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="purpose_ticket">Purpose *</Label>
-                  <Input
-                    id="purpose_ticket"
-                    placeholder="Enter purpose of expense"
-                    value={formData.purpose}
-                    onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
-                  />
+              ) : null}
+
+              {!isOutstationTravel && (showTicketTransport || showTravelDetail) ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="to_location" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('To')}
+                    </Label>
+                    <Input
+                      id="to_location"
+                      className={CREATE_FIELD_CONTROL}
+                      placeholder={showTravelDetail ? 'Destination' : 'To'}
+                      value={formData.toLocation}
+                      onChange={(e) => setFormData({ ...formData, toLocation: e.target.value })}
+                    />
+                  </div>
                 </div>
-                <div className="space-y-2">
+              ) : null}
+
+              {!isOutstationTravel && (showTicketTransport || showTravelDetail) ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="from_location" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('From')}
+                    </Label>
+                    <Input
+                      id="from_location"
+                      className={CREATE_FIELD_CONTROL}
+                      placeholder={showTravelDetail ? 'Start location' : 'From'}
+                      value={formData.fromLocation}
+                      onChange={(e) => setFormData({ ...formData, fromLocation: e.target.value })}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {!isOutstationTravel && !showTravelDetail ? (
+                <div className={CREATE_FIELD_SHELL}>
                   <ExpenseSearchableCombobox
-                    id="service_provider_ticket"
-                    label="Service Provider Name *"
+                    id="service_provider"
+                    label={withRequiredMark('Service Provider Name')}
+                    layout="inline"
                     placeholder="Enter service provider"
                     value={formData.serviceProvider}
                     options={serviceProviderOptions}
                     onChange={(value) => setFormData({ ...formData, serviceProvider: value })}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="bill_number_ticket">Bill Number *</Label>
-                  <Input
-                    id="bill_number_ticket"
-                    placeholder="Enter bill number or NA"
-                    value={formData.billNumber}
-                    onChange={(e) => setFormData({ ...formData, billNumber: e.target.value })}
-                  />
-                </div>
-                {showGstField ? (
-                  <div className="space-y-2">
-                    <Label htmlFor="company_gst_in_ticket">Did you give Company GSTIN? *</Label>
-                    <Select
-                      value={formData.companyGstIn || undefined}
-                      onValueChange={(value: 'Yes' | 'No') =>
-                        setFormData({ ...formData, companyGstIn: value })
-                      }
-                    >
-                      <SelectTrigger id="company_gst_in_ticket">
-                        <SelectValue placeholder="Select" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Yes">Yes</SelectItem>
-                        <SelectItem value="No">No</SelectItem>
-                      </SelectContent>
-                    </Select>
+              ) : null}
+
+              {!isOutstationTravel && !showTravelDetail ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="bill_number" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('Invoice Number')}
+                    </Label>
+                    <Input
+                      id="bill_number"
+                      className={CREATE_FIELD_CONTROL}
+                      placeholder="Enter bill number or NA"
+                      value={formData.billNumber}
+                      onChange={(e) => setFormData({ ...formData, billNumber: e.target.value })}
+                    />
                   </div>
-                ) : null}
-                <div className="space-y-2">
-                  <Label htmlFor="monthYear_ticket">Month-Year (Auto-detected)</Label>
-                  <Input id="monthYear_ticket" value={formData.monthYear} disabled className="bg-gray-50" />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="supporting_doc_choice_ticket">Supporting Document *</Label>
-                  <Select
-                    value={formData.supportingDocument}
-                    onValueChange={(value: 'Yes' | 'No') =>
-                      setFormData({ ...formData, supportingDocument: value })
-                    }
-                  >
-                    <SelectTrigger id="supporting_doc_choice_ticket">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Yes">Yes</SelectItem>
-                      <SelectItem value="No">No</SelectItem>
-                    </SelectContent>
-                  </Select>
+              ) : null}
+
+              {!isOutstationTravel && !showTravelDetail && showGstField ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="company_gst_in" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark("Company's GSTIN added in the Invoice")}
+                    </Label>
+                    <div className={CREATE_FIELD_CONTROL}>
+                      <Select
+                        value={formData.companyGstIn || undefined}
+                        onValueChange={(value: 'Yes' | 'No') =>
+                          setFormData({ ...formData, companyGstIn: value })
+                        }
+                      >
+                        <SelectTrigger id="company_gst_in" className="w-full min-w-0">
+                          <SelectValue placeholder="Select" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Yes">Yes</SelectItem>
+                          <SelectItem value="No">No</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
                 </div>
-                {formData.supportingDocument === 'Yes' ? (
-                  <div className="min-h-[5.5rem] space-y-2 sm:col-span-2">
-                    <Label htmlFor="supporting_file_ticket">Upload supporting document *</Label>
-                    <div className="flex items-center gap-3">
+              ) : null}
+
+              {!isOutstationTravel && !showTravelDetail ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="supporting_doc_choice" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('Supporting Document')}
+                    </Label>
+                    <div className={CREATE_FIELD_CONTROL}>
+                      <Select
+                        value={formData.supportingDocument}
+                        onValueChange={(value: 'Yes' | 'No') =>
+                          setFormData({ ...formData, supportingDocument: value })
+                        }
+                      >
+                        <SelectTrigger id="supporting_doc_choice" className="w-full min-w-0">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Yes">Yes</SelectItem>
+                          <SelectItem value="No">No</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {!isOutstationTravel &&
+              !showTravelDetail &&
+              formData.supportingDocument === 'Yes' ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="supporting_file" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('Upload supporting document')}
+                    </Label>
+                    <div className={cn(CREATE_FIELD_CONTROL, 'flex items-center gap-2')}>
                       <input
-                        id="supporting_file_ticket"
+                        id="supporting_file"
                         type="file"
                         accept=".doc,.docx,.pdf,.jpg,.jpeg,.png,.xls,.xlsx"
                         onChange={(e) => {
@@ -1197,278 +1329,191 @@ export default function ExpenseFormModal({
                           }
                           setSelectedFile(f);
                         }}
-                        className="flex h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-sm file:font-medium"
+                        className={EXPENSE_FILE_INPUT_CLASS}
                       />
                       <Upload className="h-5 w-5 shrink-0 text-gray-400" />
                     </div>
-                    <p className="text-xs text-gray-500">DOC, DOCX, PDF, JPG, JPEG, PNG, XLS, XLSX</p>
-                    {selectedFile ? <p className="text-xs text-green-600">✓ {selectedFile.name}</p> : null}
                   </div>
-                ) : null}
-              </>
-            ) : !showHotelStay ? (
-              <div className="space-y-2">
-                <Label htmlFor="date">Date *</Label>
-                <Input
-                  id="date"
-                  type="date"
-                  value={formData.date}
-                  onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                />
-              </div>
-            ) : null}
-
-            {!isOutstationTravel && !showTicketTransport ? (
-            <div className="space-y-2">
-              <Label htmlFor="amount">{amountFieldLabel(activeCurrency)}</Label>
-              <Input
-                id="amount"
-                type="text"
-                inputMode="decimal"
-                placeholder={isAutoAmount ? 'Auto calculated' : '0.00'}
-                value={formData.amount}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  if (next === '' || AMOUNT_INPUT_PATTERN.test(next)) {
-                    setFormData({ ...formData, amount: next });
-                  }
-                }}
-                disabled={isAutoAmount}
-                readOnly={isAutoAmount}
-                className={isAutoAmount ? 'bg-gray-50' : ''}
-              />
-              {isAutoAmount ? (
-                <p className="text-xs text-gray-500">
-                  Auto-calculated using configured travel rates.
-                </p>
+                  <p className={CREATE_FIELD_HINT}>DOC, DOCX, PDF, JPG, JPEG, PNG, XLS, XLSX</p>
+                  {selectedFile ? (
+                    <p className={CREATE_FIELD_HINT_OK}>✓ {selectedFile.name}</p>
+                  ) : null}
+                </div>
               ) : null}
-            </div>
-            ) : null}
-          </div>
 
-          {showTravelDetail && !isOutstationTravel ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="fuel_type">Fuel Type *</Label>
-                <Select
-                  value={formData.fuelType}
-                  onValueChange={(value) => setFormData({ ...formData, fuelType: value })}
-                >
-                  <SelectTrigger id="fuel_type">
-                    <SelectValue placeholder="Select fuel type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={FUEL_TYPE_UNSET} disabled className="text-muted-foreground">
-                      Select fuel type
-                    </SelectItem>
-                    <SelectItem value="Petrol/Diesel">Petrol/Diesel</SelectItem>
-                    <SelectItem value="Electric">Electric</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="from_location">From *</Label>
-                <Input
-                  id="from_location"
-                  placeholder="Start location"
-                  value={formData.fromLocation}
-                  onChange={(e) => setFormData({ ...formData, fromLocation: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="to_location">To *</Label>
-                <Input
-                  id="to_location"
-                  placeholder="Destination"
-                  value={formData.toLocation}
-                  onChange={(e) => setFormData({ ...formData, toLocation: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="return_type">Return *</Label>
-                <Input
-                  id="return_type"
-                  value={formData.returnType}
-                  onChange={(e) => setFormData({ ...formData, returnType: e.target.value })}
-                  placeholder="e.g. Mumbai"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="kilometers">Kilometers (km) *</Label>
-                <Input
-                  id="kilometers"
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={formData.kilometers}
-                  onChange={(e) => setFormData({ ...formData, kilometers: e.target.value })}
-                  placeholder="0"
-                />
-              </div>
-            </div>
-          ) : null}
+              {!isOutstationTravel && showTicketPnr ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="pnr_no" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('PNR No.')}
+                    </Label>
+                    <Input
+                      id="pnr_no"
+                      className={CREATE_FIELD_CONTROL}
+                      value={formData.pnrNo}
+                      onChange={(e) => setFormData({ ...formData, pnrNo: e.target.value })}
+                      placeholder="Enter PNR No."
+                    />
+                  </div>
+                </div>
+              ) : null}
 
-          {showHotelStay && !isOutstationTravel ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="stay_from">Date (from) *</Label>
-                <Input
-                  id="stay_from"
-                  type="date"
-                  value={formData.stayDateFrom}
-                  onChange={(e) => setFormData({ ...formData, stayDateFrom: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="stay_to">Date (to) *</Label>
-                <Input
-                  id="stay_to"
-                  type="date"
-                  value={formData.stayDateTo}
-                  onChange={(e) => setFormData({ ...formData, stayDateTo: e.target.value })}
-                />
-              </div>
-            </div>
-          ) : null}
+              {showTravelDetail && !isOutstationTravel ? (
+                <>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="fuel_type" className={CREATE_FIELD_LABEL}>
+                        {withRequiredMark('Fuel Type')}
+                      </Label>
+                      <div className={CREATE_FIELD_CONTROL}>
+                        <Select
+                          value={formData.fuelType}
+                          onValueChange={(value) => setFormData({ ...formData, fuelType: value })}
+                        >
+                          <SelectTrigger id="fuel_type" className="w-full min-w-0">
+                            <SelectValue placeholder="Select fuel type" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem
+                              value={FUEL_TYPE_UNSET}
+                              disabled
+                              className="text-muted-foreground"
+                            >
+                              Select fuel type
+                            </SelectItem>
+                            <SelectItem value="Petrol/Diesel">Petrol/Diesel</SelectItem>
+                            <SelectItem value="Electric">Electric</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  </div>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="return_type" className={CREATE_FIELD_LABEL}>
+                        {withRequiredMark('Return')}
+                      </Label>
+                      <Input
+                        id="return_type"
+                        className={CREATE_FIELD_CONTROL}
+                        value={formData.returnType}
+                        onChange={(e) => setFormData({ ...formData, returnType: e.target.value })}
+                        placeholder="e.g. Mumbai"
+                      />
+                    </div>
+                  </div>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="kilometers" className={CREATE_FIELD_LABEL}>
+                        {withRequiredMark('Kilometers (km)')}
+                      </Label>
+                      <Input
+                        id="kilometers"
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        className={CREATE_FIELD_CONTROL}
+                        value={formData.kilometers}
+                        onChange={(e) => setFormData({ ...formData, kilometers: e.target.value })}
+                        placeholder="0"
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : null}
 
-          {!isOutstationTravel && !showTicketTransport ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <ExpenseSearchableCombobox
-                id="location"
-                label="City *"
-                placeholder="Enter city"
-                value={formData.location}
-                options={locationOptions}
-                onChange={(value) => setFormData({ ...formData, location: value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="purpose">Purpose *</Label>
-              <Input
-                id="purpose"
-                placeholder="Enter purpose of expense"
-                value={formData.purpose}
-                onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
-              />
-            </div>
-          </div>
-          ) : null}
+              {showHotelStay && !isOutstationTravel ? (
+                <>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="stay_from" className={CREATE_FIELD_LABEL}>
+                        {withRequiredMark('Date (from)')}
+                      </Label>
+                      <Input
+                        id="stay_from"
+                        type="date"
+                        className={CREATE_FIELD_CONTROL}
+                        value={formData.stayDateFrom}
+                        onChange={(e) => setFormData({ ...formData, stayDateFrom: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className={CREATE_FIELD_SHELL}>
+                    <div className={CREATE_FIELD_ROW}>
+                      <Label htmlFor="stay_to" className={CREATE_FIELD_LABEL}>
+                        {withRequiredMark('Date (to)')}
+                      </Label>
+                      <Input
+                        id="stay_to"
+                        type="date"
+                        className={CREATE_FIELD_CONTROL}
+                        value={formData.stayDateTo}
+                        onChange={(e) => setFormData({ ...formData, stayDateTo: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : null}
 
-          {!isOutstationTravel && !showTravelDetail && !showTicketTransport ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <ExpenseSearchableCombobox
-                  id="service_provider"
-                  label="Service Provider Name *"
-                  placeholder="Enter service provider"
-                  value={formData.serviceProvider}
-                  options={serviceProviderOptions}
-                  onChange={(value) => setFormData({ ...formData, serviceProvider: value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="bill_number">Bill Number *</Label>
-                <Input
-                  id="bill_number"
-                  placeholder="Enter bill number or NA"
-                  value={formData.billNumber}
-                  onChange={(e) => setFormData({ ...formData, billNumber: e.target.value })}
-                />
-              </div>
-              {showGstField ? (
-                <div className="space-y-2 sm:col-span-2">
-                  <Label htmlFor="company_gst_in">Did you give Company GSTIN? *</Label>
-                  <Select
-                    value={formData.companyGstIn || undefined}
-                    onValueChange={(value: 'Yes' | 'No') =>
-                      setFormData({ ...formData, companyGstIn: value })
-                    }
-                  >
-                    <SelectTrigger id="company_gst_in">
-                      <SelectValue placeholder="Select" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Yes">Yes</SelectItem>
-                      <SelectItem value="No">No</SelectItem>
-                    </SelectContent>
-                  </Select>
+              {!isOutstationTravel ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="amount" className={CREATE_FIELD_LABEL}>
+                      {amountFieldLabel(activeCurrency)}
+                    </Label>
+                    <Input
+                      id="amount"
+                      type="text"
+                      inputMode="decimal"
+                      className={cn(CREATE_FIELD_CONTROL, isAutoAmount ? 'bg-gray-50' : '')}
+                      placeholder={isAutoAmount ? 'Auto calculated' : '0.00'}
+                      value={formData.amount}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        if (next === '' || AMOUNT_INPUT_PATTERN.test(next)) {
+                          setFormData({ ...formData, amount: next });
+                        }
+                      }}
+                      disabled={isAutoAmount}
+                      readOnly={isAutoAmount}
+                    />
+                  </div>
+                  {isAutoAmount ? (
+                    <p className={CREATE_FIELD_HINT}>
+                      Auto-calculated using configured travel rates.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {!isOutstationTravel ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="monthYear" className={CREATE_FIELD_LABEL}>
+                      Month-Year (Auto-detected)
+                    </Label>
+                    <Input
+                      id="monthYear"
+                      value={formData.monthYear}
+                      disabled
+                      className={cn(CREATE_FIELD_CONTROL, 'bg-gray-50')}
+                    />
+                  </div>
                 </div>
               ) : null}
             </div>
-          ) : null}
-
-          {!isOutstationTravel && !showTicketTransport ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="monthYear">Month-Year (Auto-detected)</Label>
-              <Input id="monthYear" value={formData.monthYear} disabled className="bg-gray-50" />
-            </div>
           </div>
-          ) : null}
 
-          {!isOutstationTravel && !showTravelDetail && !showTicketTransport ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="supporting_doc_choice">Supporting Document *</Label>
-                <Select
-                  value={formData.supportingDocument}
-                  onValueChange={(value: 'Yes' | 'No') =>
-                    setFormData({ ...formData, supportingDocument: value })
-                  }
-                >
-                  <SelectTrigger id="supporting_doc_choice">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Yes">Yes</SelectItem>
-                    <SelectItem value="No">No</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          ) : null}
-
-          {!isOutstationTravel &&
-          !showTravelDetail &&
-          !showTicketTransport &&
-          formData.supportingDocument === 'Yes' ? (
-            <div className="min-h-[5.5rem] space-y-2">
-              <Label htmlFor="supporting_file">Upload supporting document *</Label>
-              <div className="flex items-center gap-3">
-                <input
-                  id="supporting_file"
-                  type="file"
-                  accept=".doc,.docx,.pdf,.jpg,.jpeg,.png,.xls,.xlsx"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0] ?? null;
-                    if (f && !SUPPORTING_FILE_EXT.test(f.name)) {
-                      toast.error(
-                        'Invalid file type. Allowed: DOC, DOCX, PDF, JPG, JPEG, PNG, XLS, XLSX',
-                      );
-                      e.target.value = '';
-                      setSelectedFile(null);
-                      return;
-                    }
-                    setSelectedFile(f);
-                  }}
-                  className="flex h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-sm file:font-medium"
-                />
-                <Upload className="h-5 w-5 shrink-0 text-gray-400" />
-              </div>
-              <p className="text-xs text-gray-500">DOC, DOCX, PDF, JPG, JPEG, PNG, XLS, XLSX</p>
-              {selectedFile ? <p className="text-xs text-green-600">✓ {selectedFile.name}</p> : null}
-            </div>
-          ) : null}
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" className="bg-[#007BFF] hover:bg-[#0056b3]">
-              Review Record
-            </Button>
-          </DialogFooter>
+          <div className="shrink-0 border-t border-gray-200 bg-white px-6 py-4">
+            <DialogFooter className="gap-2 sm:justify-end">
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" className="bg-[#007BFF] hover:bg-[#0056b3]">
+                Review Record
+              </Button>
+            </DialogFooter>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

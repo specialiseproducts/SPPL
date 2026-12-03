@@ -331,7 +331,7 @@ export default function AuditExpensesTab() {
               <TableRow className="bg-gray-50">
                 <TableHead className="whitespace-nowrap">Sr. #</TableHead>
                 <TableHead className="whitespace-nowrap">Date</TableHead>
-                <TableHead className="whitespace-nowrap">Bill Number</TableHead>
+                <TableHead className="whitespace-nowrap">Invoice Number</TableHead>
                 <TableHead className="whitespace-nowrap">Amount</TableHead>
                 <TableHead className="whitespace-nowrap">Supporting Doc.</TableHead>
                 <TableHead className="whitespace-nowrap">Month-Year</TableHead>

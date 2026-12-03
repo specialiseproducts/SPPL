@@ -5,6 +5,7 @@ import HolidayMonthCalendar from '../calendar/HolidayMonthCalendar';
 import type { HolidayCalendarDayCell } from '../calendar/holidayMonthGrid';
 import { deletePayrollLeaveRequest } from '../../hooks/payroll/payrollApi';
 import {
+  useFinalizedAttendanceQuery,
   useInvalidatePayrollQueries,
   useMyLeaveRequestsQuery,
 } from '../../hooks/payroll/usePayrollQueries';
@@ -21,16 +22,20 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '../ui/alert-dialog';
+import AttendanceMonthSummaryCards from './AttendanceMonthSummaryCards';
+import FinalizedAttendanceDayChip from './FinalizedAttendanceDayChip';
 import LeaveCalendarEventBlock from './LeaveCalendarEventBlock';
 import LeaveDetailDialog from './LeaveDetailDialog';
 import LeaveRequestDialog from './LeaveRequestDialog';
+import { buildAttendanceMonthSummary } from '../../utils/attendanceMonthSummary';
 
 /**
  * Payroll → My Calendar.
- * Leave create/edit/delete for Pending requests; leave events fill remaining cell height.
+ * Leave create/edit/delete for Pending requests, plus finalized monthly attendance.
  */
 export default function MyCalendarTab() {
   const { user } = useAuth();
+  const myEmployeeCode = String(user?.employeeCode || user?.id || '').trim();
   const employeeLocation = user?.location || 'Office';
   const now = new Date();
   const [view, setView] = useState({
@@ -48,8 +53,17 @@ export default function MyCalendarTab() {
   const invalidate = useInvalidatePayrollQueries();
 
   const leaveQuery = useMyLeaveRequestsQuery(view.year, view.month);
+  const attendanceQuery = useFinalizedAttendanceQuery(
+    myEmployeeCode,
+    view.year,
+    view.month,
+    Boolean(myEmployeeCode),
+  );
   const leaveRequests = leaveQuery.data ?? [];
-  const loading = isQueryColdLoading(leaveQuery);
+  const attendanceDays = attendanceQuery.data ?? [];
+  const loading =
+    isQueryColdLoading(leaveQuery) ||
+    (Boolean(myEmployeeCode) && isQueryColdLoading(attendanceQuery));
 
   const refreshLeaves = useCallback(() => {
     invalidate();
@@ -106,6 +120,18 @@ export default function MyCalendarTab() {
     return map;
   }, [leaveRequests]);
 
+  const attendanceByDate = useMemo(() => {
+    const map = new Map<string, (typeof attendanceDays)[number]>();
+    for (const day of attendanceDays) {
+      const key = String(day.attendanceDate || '').slice(0, 10);
+      if (!key) continue;
+      // API already returns Finalized-only; keep a defensive filter.
+      if (String(day.monthStatus || '').trim() !== 'Finalized') continue;
+      map.set(key, day);
+    }
+    return map;
+  }, [attendanceDays]);
+
   const handleDayDoubleClick = useCallback((iso: string, cell: HolidayCalendarDayCell) => {
     if (!cell.inMonth) return;
     const today = todayIstDateKey();
@@ -121,7 +147,8 @@ export default function MyCalendarTab() {
     (cell: HolidayCalendarDayCell) => {
       if (!cell.inMonth) return null;
       const dayLeaves = leavesByDate.get(cell.iso) ?? [];
-      if (dayLeaves.length === 0) return null;
+      const attendance = attendanceByDate.get(cell.iso);
+      if (dayLeaves.length === 0 && !attendance) return null;
       const hasConflict = dayLeaves.length > 1;
       // Must fill the cell's flex-1 content area so LeaveEventBlock can grow vertically.
       return (
@@ -144,29 +171,55 @@ export default function MyCalendarTab() {
               onOpen={setDetailRequest}
             />
           ))}
+          {attendance ? (
+            <FinalizedAttendanceDayChip
+              day={attendance}
+              dateIso={cell.iso}
+              location={employeeLocation}
+              compact={dayLeaves.length > 0}
+            />
+          ) : null}
         </div>
       );
     },
-    [leavesByDate],
+    [leavesByDate, attendanceByDate, employeeLocation],
   );
 
   const formOpen = Boolean(createDate) || Boolean(editingRequest);
 
+  const monthSummary = useMemo(() => {
+    if (loading) return null;
+    return buildAttendanceMonthSummary({
+      year: view.year,
+      month: view.month,
+      location: employeeLocation,
+      attendanceDays,
+      leaveRequests,
+    });
+  }, [loading, view.year, view.month, employeeLocation, attendanceDays, leaveRequests]);
+
   return (
     <div className="w-full space-y-4 pb-6">
+      <AttendanceMonthSummaryCards
+        summary={monthSummary}
+        loading={loading}
+        emptyHint="Finalized monthly attendance is not available for this month yet."
+      />
+
       <HolidayMonthCalendar
         year={view.year}
         month={view.month}
         location={employeeLocation}
         onViewChange={setView}
         loading={loading}
-        loadingLabel="Loading leave calendar…"
+        loadingLabel="Loading calendar…"
         onDayDoubleClick={handleDayDoubleClick}
         renderDayContent={renderDayContent}
       />
       <p className="text-xs text-muted-foreground">
         Double-click today or a future date to request leave. Click a leave event to view details.
-        Pending leave is orange; approved leave is red.
+        Pending leave is orange; approved leave is red. Finalized monthly attendance (In/Out/Status)
+        appears after your reporting person finalizes the month.
       </p>
 
       <LeaveRequestDialog

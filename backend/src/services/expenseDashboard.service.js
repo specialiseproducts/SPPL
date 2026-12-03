@@ -218,7 +218,8 @@ function matchesLocationFilter(row, location) {
 
 function safeAmount(value) {
   const n = Number(value);
-  if (!Number.isFinite(n) || n < 0) return 0;
+  // Preserve negative refund amounts in analytics totals.
+  if (!Number.isFinite(n)) return 0;
   return Math.round(n * 100) / 100;
 }
 
