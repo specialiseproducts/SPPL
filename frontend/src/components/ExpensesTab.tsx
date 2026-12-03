@@ -19,14 +19,18 @@ import ExpenseRateSettingsModal, {
   type ExpenseTravelRateSettings,
 } from './ExpenseRateSettingsModal';
 import PendingPreviousExpensesModal from './PendingPreviousExpensesModal';
+import ExpenseExportVersionModal from './expenses/ExpenseExportVersionModal';
 import type { UserRole } from '../App';
 import { apiFetch } from '../services/api';
 import { parseTravelRatesApiData } from '../utils/expenseTravelRatesFromApi';
 import {
   fetchExpenseTravelRates,
+  fetchExpenseExportVersionInfo,
   fetchExpensesForExport,
   fetchPendingPreviousExportExpenses,
   markExpenseExportStatuses,
+  saveExpenseExportVersion,
+  type ExpenseExportVersionInfo,
 } from '../hooks/expenses/expensesApi';
 import {
   useExpenseTravelRatesQuery,
@@ -220,6 +224,13 @@ export default function ExpensesTab({
   const [pendingPreviousExpenses, setPendingPreviousExpenses] = useState<ExpenseRecord[]>([]);
   const [pendingExportCurrentRows, setPendingExportCurrentRows] = useState<ExpenseRecord[]>([]);
   const [isExportSubmitting, setIsExportSubmitting] = useState(false);
+  const [exportVersionModalOpen, setExportVersionModalOpen] = useState(false);
+  const [exportVersionInfo, setExportVersionInfo] = useState<ExpenseExportVersionInfo | null>(null);
+  const [exportVersionLatestRows, setExportVersionLatestRows] = useState<ExpenseRecord[]>([]);
+  const [exportVersionEmployeeCode, setExportVersionEmployeeCode] = useState('');
+  const [exportVersionIncludedPrevious, setExportVersionIncludedPrevious] = useState<
+    ExpenseRecord[]
+  >([]);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [previewEmployeeCode, setPreviewEmployeeCode] = useState('');
   const [selectedEmployee, setSelectedEmployee] = useState<string>(
@@ -464,6 +475,26 @@ export default function ExpensesTab({
         setPendingPreviousModalOpen(true);
         return;
       }
+
+      const versionInfo = await fetchExpenseExportVersionInfo({
+        month: exportMonth,
+        year: exportYear,
+        employeeCode: exportEmployeeCode,
+      });
+      if (versionInfo.datasetChanged) {
+        setExportVersionEmployeeCode(exportEmployeeCode);
+        setExportVersionLatestRows(rows);
+        setExportVersionInfo(versionInfo);
+        setExportVersionModalOpen(true);
+        return;
+      }
+
+      await runCurrentMonthExport(rows, [], {
+        advanceVersion: !versionInfo.hasPrevious,
+        exportEmployeeCode,
+        exportMonth,
+        exportYear,
+      });
     } catch (error) {
       console.error('Expense export fetch error:', error);
       toast.error(getErrorMessage(error));
@@ -471,17 +502,29 @@ export default function ExpensesTab({
     } finally {
       setIsExportSubmitting(false);
     }
-
-    await runCurrentMonthExport(rows);
   };
 
   const runCurrentMonthExport = async (
     currentRows: ExpenseRecord[],
     includedPrevious: ExpenseRecord[] = [],
+    options: {
+      advanceVersion?: boolean;
+      markExported?: boolean;
+      exportEmployeeCode?: string;
+      exportMonth?: string;
+      exportYear?: string;
+    } = {},
   ) => {
     const previousSorted = sortExpensesForExport(includedPrevious);
     const exportRows =
       previousSorted.length > 0 ? [...previousSorted, ...currentRows] : currentRows;
+    const advanceVersion = Boolean(options.advanceVersion);
+    const markExported = options.markExported !== false;
+    const exportMonth =
+      String(options.exportMonth || (selectedMonth !== 'all' ? selectedMonth : '')).trim();
+    const exportYear =
+      String(options.exportYear || (selectedYear !== 'all' ? selectedYear : '')).trim();
+    const exportEmployeeCode = String(options.exportEmployeeCode || '').trim();
 
     try {
       setIsExportSubmitting(true);
@@ -498,6 +541,7 @@ export default function ExpensesTab({
         return;
       }
 
+      const exportBatch = `export-${Date.now()}`;
       const idsToMarkExported = [
         ...new Set(
           [...includedPrevious, ...currentRows]
@@ -505,14 +549,14 @@ export default function ExpensesTab({
             .filter(Boolean),
         ),
       ];
-      if (idsToMarkExported.length > 0) {
+      if (markExported && idsToMarkExported.length > 0) {
         try {
           await markExpenseExportStatuses({
             expenseIds: idsToMarkExported,
             status: 'Exported',
-            exportedMonth: selectedMonth !== 'all' ? selectedMonth : undefined,
-            exportedYear: selectedYear !== 'all' ? selectedYear : undefined,
-            exportBatch: `export-${Date.now()}`,
+            exportedMonth: exportMonth || undefined,
+            exportedYear: exportYear || undefined,
+            exportBatch,
           });
           void invalidateExpensesList();
         } catch (markError) {
@@ -527,6 +571,23 @@ export default function ExpensesTab({
         }
       }
 
+      if (advanceVersion && exportMonth && exportYear && exportEmployeeCode) {
+        try {
+          await saveExpenseExportVersion({
+            month: exportMonth,
+            year: exportYear,
+            employeeCode: exportEmployeeCode,
+            expenseIds: idsToMarkExported,
+            exportBatch,
+          });
+        } catch (versionError) {
+          console.error('Save export version error:', versionError);
+          toast.error(
+            `PDF downloaded, but export version could not be saved: ${getErrorMessage(versionError)}`,
+          );
+        }
+      }
+
       toast.success(
         `Exported ${exportRows.length} expense record(s) across ${splitResult.pdfCount} PDF(s)`,
       );
@@ -535,6 +596,102 @@ export default function ExpensesTab({
       toast.error(getErrorMessage(error));
     } finally {
       setIsExportSubmitting(false);
+    }
+  };
+
+  const closeExportVersionModal = () => {
+    if (isExportSubmitting) return;
+    setExportVersionModalOpen(false);
+    setExportVersionInfo(null);
+    setExportVersionLatestRows([]);
+    setExportVersionEmployeeCode('');
+    setExportVersionIncludedPrevious([]);
+  };
+
+  const handleExportVersionChoice = async (choice: 'previous' | 'latest') => {
+    const info = exportVersionInfo;
+    const latestRows = exportVersionLatestRows;
+    const code = exportVersionEmployeeCode;
+    const includedPrevious = exportVersionIncludedPrevious;
+    if (!info || latestRows.length === 0) {
+      closeExportVersionModal();
+      return;
+    }
+    const exportMonth = String(selectedMonth).trim().padStart(2, '0');
+    const exportYear = String(selectedYear).trim();
+    setExportVersionModalOpen(false);
+
+    if (choice === 'previous') {
+      const idSet = new Set(info.previousExpenseIds);
+      const previousRows = sortExpensesForExport(
+        latestRows.filter((row) => idSet.has(String(row.expenseId || '').trim())),
+      );
+      if (previousRows.length === 0) {
+        toast.error('Previously exported records could not be loaded for this month.');
+        closeExportVersionModal();
+        return;
+      }
+      await runCurrentMonthExport(previousRows, includedPrevious, {
+        advanceVersion: false,
+        // Mark only the rows included in this PDF (previous snapshot + any prior-month includes).
+        // Newly approved records are not in previousRows, so they stay unexported.
+        markExported: true,
+        exportEmployeeCode: code,
+        exportMonth,
+        exportYear,
+      });
+    } else {
+      await runCurrentMonthExport(latestRows, includedPrevious, {
+        advanceVersion: true,
+        markExported: true,
+        exportEmployeeCode: code,
+        exportMonth,
+        exportYear,
+      });
+    }
+
+    setExportVersionInfo(null);
+    setExportVersionLatestRows([]);
+    setExportVersionEmployeeCode('');
+    setExportVersionIncludedPrevious([]);
+  };
+
+  const continueExportAfterPreviousMonths = async (
+    currentRows: ExpenseRecord[],
+    includedPrevious: ExpenseRecord[],
+  ) => {
+    const exportMonth = String(selectedMonth).trim().padStart(2, '0');
+    const exportYear = String(selectedYear).trim();
+    let exportEmployeeCode = String(currentEmployeeCode || '').trim();
+    if (privileged && selectedEmployee !== 'all') {
+      const match = (employeesQuery.data ?? []).find((u) => u.name === selectedEmployee);
+      exportEmployeeCode = String(match?.employee_code || match?.employeeCode || '').trim();
+    }
+
+    try {
+      const versionInfo = await fetchExpenseExportVersionInfo({
+        month: exportMonth,
+        year: exportYear,
+        employeeCode: exportEmployeeCode,
+      });
+      if (versionInfo.datasetChanged) {
+        setExportVersionEmployeeCode(exportEmployeeCode);
+        setExportVersionLatestRows(currentRows);
+        setExportVersionIncludedPrevious(includedPrevious);
+        setExportVersionInfo(versionInfo);
+        setExportVersionModalOpen(true);
+        return;
+      }
+      await runCurrentMonthExport(currentRows, includedPrevious, {
+        advanceVersion: !versionInfo.hasPrevious,
+        markExported: true,
+        exportEmployeeCode,
+        exportMonth,
+        exportYear,
+      });
+    } catch (error) {
+      console.error('Expense export version check error:', error);
+      await runCurrentMonthExport(currentRows, includedPrevious);
     }
   };
 
@@ -547,9 +704,10 @@ export default function ExpensesTab({
 
   const handleIncludeSelectedPrevious = async (selected: ExpenseRecord[]) => {
     setPendingPreviousModalOpen(false);
-    await runCurrentMonthExport(pendingExportCurrentRows, selected);
+    const currentRows = pendingExportCurrentRows;
     setPendingPreviousExpenses([]);
     setPendingExportCurrentRows([]);
+    await continueExportAfterPreviousMonths(currentRows, selected);
   };
 
   const handleSkipSelectedPrevious = async (selected: ExpenseRecord[]) => {
@@ -570,7 +728,7 @@ export default function ExpensesTab({
       setPendingPreviousExpenses([]);
       setPendingExportCurrentRows([]);
       setIsExportSubmitting(false);
-      await runCurrentMonthExport(currentRows, []);
+      await continueExportAfterPreviousMonths(currentRows, []);
     } catch (error) {
       console.error('Skip previous expenses error:', error);
       toast.error(getErrorMessage(error));
@@ -976,6 +1134,20 @@ export default function ExpensesTab({
           onSave={handleSaveTravelRates}
         />
       )}
+
+      <ExpenseExportVersionModal
+        isOpen={exportVersionModalOpen}
+        previousCount={exportVersionInfo?.previousCount ?? 0}
+        latestCount={exportVersionInfo?.latestCount ?? 0}
+        monthLabel={
+          selectedMonth !== 'all' && selectedYear !== 'all'
+            ? `${MONTH_FILTER_OPTIONS.find((m) => m.value === selectedMonth)?.label || selectedMonth} ${selectedYear}`
+            : undefined
+        }
+        isSubmitting={isExportSubmitting}
+        onChoose={handleExportVersionChoice}
+        onCancel={closeExportVersionModal}
+      />
 
       <PendingPreviousExpensesModal
         isOpen={pendingPreviousModalOpen}

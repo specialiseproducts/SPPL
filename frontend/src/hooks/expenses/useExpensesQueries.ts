@@ -315,8 +315,14 @@ export function useInvalidateExpensesList() {
   return () => {
     // Drop Map so the next queryFn hits the network (avoids stale Pending rows).
     clearAuditExpenseCache();
-    void queryClient.invalidateQueries({ queryKey: expensesQueryKeys.all });
-    void queryClient.refetchQueries({ queryKey: expensesQueryKeys.all, type: 'all' });
+    // Invalidate list + audit only — avoid refetching masters, travel rates, and dashboards.
+    void queryClient.invalidateQueries({ queryKey: expensesQueryKeys.listInfinite() });
+    void queryClient.invalidateQueries({ queryKey: expensesQueryKeys.auditListInfinite() });
+    void queryClient.invalidateQueries({ queryKey: [...expensesQueryKeys.all, 'audit'] });
+    void queryClient.refetchQueries({
+      queryKey: expensesQueryKeys.listInfinite(),
+      type: 'active',
+    });
   };
 }
 

@@ -15,6 +15,8 @@ import {
 } from '../../utils/employeeActiveStatus';
 import { isQueryColdLoading } from '../../utils/queryLoading';
 import type { PayrollLeaveRequest } from '../../types/payroll';
+import type { UserRole } from '../../App';
+import { canManagePayrollTeamMappings } from '../../utils/accessControl';
 import HolidayMonthCalendar from '../calendar/HolidayMonthCalendar';
 import type { HolidayCalendarDayCell } from '../calendar/holidayMonthGrid';
 import AttendanceMonthSummaryCards from './AttendanceMonthSummaryCards';
@@ -29,9 +31,10 @@ import { buildAttendanceMonthSummary } from '../../utils/attendanceMonthSummary'
  * Same calendar chrome as My Calendar for the selected team member, plus a
  * Pending Leave Approval panel (Team Daily Planner pattern).
  */
-export default function TeamCalendarTab() {
+export default function TeamCalendarTab({ moduleRole }: { moduleRole?: UserRole } = {}) {
   const { user } = useAuth();
   const managerCode = String(user?.employeeCode || user?.id || '').trim();
+  const canViewAllMappedEmployees = canManagePayrollTeamMappings(String(moduleRole || ''));
   const now = new Date();
   const [view, setView] = useState({
     year: now.getUTCFullYear(),
@@ -74,7 +77,8 @@ export default function TeamCalendarTab() {
     const byCode = new Map<string, { value: string; label: string }>();
     for (const m of mappings) {
       if (String(m.status || '').trim() !== 'Active') continue;
-      if (String(m.managerCode || '').trim() !== managerCode) continue;
+      // Super Admin / Developer: all actively mapped employees; Admin: own reports only.
+      if (!canViewAllMappedEmployees && String(m.managerCode || '').trim() !== managerCode) continue;
       const code = String(m.employeeCode || '').trim();
       if (!code || code === managerCode) continue;
       const emp = employeesByCode.get(code);
@@ -86,7 +90,7 @@ export default function TeamCalendarTab() {
       byCode.set(code, { value: code, label });
     }
     return [...byCode.values()].sort((a, b) => a.label.localeCompare(b.label));
-  }, [mappingsQuery.data, managerCode, employeesQuery.data]);
+  }, [mappingsQuery.data, managerCode, employeesQuery.data, canViewAllMappedEmployees]);
 
   useEffect(() => {
     if (employeeOptions.length === 0) {
@@ -102,18 +106,24 @@ export default function TeamCalendarTab() {
   const selectedEmployeeLocation = useMemo(() => {
     const code = String(selectedEmployeeCode || '').trim();
     if (!code) return undefined;
-    const mapping = (mappingsQuery.data ?? []).find(
-      (m) =>
-        String(m.employeeCode || '').trim() === code &&
-        String(m.managerCode || '').trim() === managerCode,
-    );
+    const mapping = (mappingsQuery.data ?? []).find((m) => {
+      if (String(m.employeeCode || '').trim() !== code) return false;
+      if (canViewAllMappedEmployees) return true;
+      return String(m.managerCode || '').trim() === managerCode;
+    });
     if (mapping?.location) return mapping.location;
     const emp = (employeesQuery.data ?? []).find((e) => {
       const empCode = String(e.employee_code || e.employeeCode || '').trim();
       return empCode === code;
     });
     return emp?.location || undefined;
-  }, [selectedEmployeeCode, mappingsQuery.data, employeesQuery.data, managerCode]);
+  }, [
+    selectedEmployeeCode,
+    mappingsQuery.data,
+    employeesQuery.data,
+    managerCode,
+    canViewAllMappedEmployees,
+  ]);
 
   const leaveRequests = leaveQuery.data ?? [];
   const attendanceDays = attendanceQuery.data ?? [];

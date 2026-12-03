@@ -5,7 +5,7 @@
 import * as PayrollLeaveRequestsModel from '../models/PayrollLeaveRequests.js';
 import * as PayrollTeamMappingsModel from '../models/PayrollTeamMappings.js';
 import * as EmployeeMasterModel from '../models/EmployeeMaster.js';
-import { canAccessAllRecords } from '../utils/accessControl.js';
+import { canAccessAllRecords, canManagePayrollTeamMappings } from '../utils/accessControl.js';
 import {
   HALF_DAY_PERIODS,
   LEAVE_TYPES,
@@ -452,10 +452,25 @@ function assertCanModerateTeamLeave(effectiveRole) {
   }
 }
 
-async function assertManagesEmployee(authUser, employeeCode) {
+async function assertManagesEmployee(authUser, employeeCode, effectiveRole) {
   const managerCode = employeeCodeOf(authUser);
   const target = String(employeeCode || '').trim();
   if (!managerCode || !target) throw forbidden('You can only review your team members');
+
+  // Super Admin / Developer: any actively mapped Payroll employee (mirrors Attendance scope).
+  if (canManagePayrollTeamMappings(effectiveRole)) {
+    const all = await PayrollTeamMappingsModel.listAllMappings();
+    const ok = (all || []).some(
+      (m) =>
+        String(m.status || '').trim() === 'Active' &&
+        String(m.employeeCode || '').trim() === target,
+    );
+    if (!ok) {
+      throw forbidden('You can only review leave for employees in Payroll team mappings');
+    }
+    return;
+  }
+
   const team = await PayrollTeamMappingsModel.listEmployeesForManager(managerCode);
   const ok = (team || []).some(
     (m) =>
@@ -467,8 +482,19 @@ async function assertManagesEmployee(authUser, employeeCode) {
   }
 }
 
-async function listTeamEmployeeCodes(authUser) {
+async function listTeamEmployeeCodes(authUser, effectiveRole) {
   const managerCode = employeeCodeOf(authUser);
+  if (canManagePayrollTeamMappings(effectiveRole)) {
+    const all = await PayrollTeamMappingsModel.listAllMappings();
+    return [
+      ...new Set(
+        (all || [])
+          .filter((m) => String(m.status || '').trim() === 'Active')
+          .map((m) => String(m.employeeCode || '').trim())
+          .filter(Boolean),
+      ),
+    ];
+  }
   const team = await PayrollTeamMappingsModel.listEmployeesForManager(managerCode);
   return [
     ...new Set(
@@ -483,7 +509,7 @@ async function listTeamEmployeeCodes(authUser) {
 /** Pending leave requests for the logged-in reporting person's Payroll team. */
 export const listPendingLeaveApprovals = async (authUser, effectiveRole) => {
   assertCanModerateTeamLeave(effectiveRole);
-  const employeeCodes = await listTeamEmployeeCodes(authUser);
+  const employeeCodes = await listTeamEmployeeCodes(authUser, effectiveRole);
   if (employeeCodes.length === 0) {
     return { leaveRequests: [] };
   }
@@ -516,7 +542,7 @@ export const listTeamMemberLeaveRequests = async (
   assertCanModerateTeamLeave(effectiveRole);
   const code = String(employeeCode || '').trim();
   if (!code) throw badRequest('employeeCode is required');
-  await assertManagesEmployee(authUser, code);
+  await assertManagesEmployee(authUser, code, effectiveRole);
 
   const year = Number(query.year);
   const month = Number(query.month);
@@ -538,7 +564,7 @@ export const approveLeaveRequest = async (leaveRequestId, authUser, effectiveRol
   assertCanModerateTeamLeave(effectiveRole);
   const existing = await PayrollLeaveRequestsModel.getLeaveRequestById(leaveRequestId);
   if (!existing) throw notFound('Leave request not found');
-  await assertManagesEmployee(authUser, existing.employeeCode);
+  await assertManagesEmployee(authUser, existing.employeeCode, effectiveRole);
 
   if (String(existing.status || '').trim() !== 'Pending') {
     throw badRequest(
@@ -586,7 +612,7 @@ export const rejectLeaveRequest = async (leaveRequestId, body, authUser, effecti
   assertCanModerateTeamLeave(effectiveRole);
   const existing = await PayrollLeaveRequestsModel.getLeaveRequestById(leaveRequestId);
   if (!existing) throw notFound('Leave request not found');
-  await assertManagesEmployee(authUser, existing.employeeCode);
+  await assertManagesEmployee(authUser, existing.employeeCode, effectiveRole);
 
   if (String(existing.status || '').trim() !== 'Pending') {
     throw badRequest(

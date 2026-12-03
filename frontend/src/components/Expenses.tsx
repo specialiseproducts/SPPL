@@ -51,12 +51,16 @@ export default function Expenses({ user, moduleRole }: ExpensesProps) {
       <div className="space-y-6">
         <ExpensesIntro moduleRole={moduleRole} />
         <Tabs defaultValue="my-expenses" className="w-full">
-          <TabsList className="grid w-full max-w-lg grid-cols-2">
+          <TabsList className="grid w-full max-w-2xl grid-cols-3">
             <TabsTrigger value="my-expenses">My Expenses</TabsTrigger>
+            <TabsTrigger value="audit">Audit Expenses</TabsTrigger>
             <TabsTrigger value="admin-dashboard">Admin Dashboard</TabsTrigger>
           </TabsList>
           <TabsContent value="my-expenses" className="mt-6">
             <MyExpensesTab {...sharedTabProps} scopeSelfOnly />
+          </TabsContent>
+          <TabsContent value="audit" className="mt-6">
+            <AuditExpensesTab />
           </TabsContent>
           <TabsContent value="admin-dashboard" className="mt-6">
             <ExpensesAdminDashboardTab />

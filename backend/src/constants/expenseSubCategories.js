@@ -10,9 +10,19 @@ export const TRANSPORT_SUBCATEGORY_ALIASES = Object.freeze({
   'Train Ticket': 'Train',
 });
 
+/** Historical Office Expense label: EMD → EMD/ Tender Fee. */
+export const OFFICE_EXPENSE_SUBCATEGORY_ALIASES = Object.freeze({
+  EMD: 'EMD/ Tender Fee',
+});
+
 export function resolveTransportSubCategoryAlias(subCategory) {
   const sub = String(subCategory ?? '').trim();
   return TRANSPORT_SUBCATEGORY_ALIASES[sub] || sub;
+}
+
+export function resolveOfficeExpenseSubCategoryAlias(subCategory) {
+  const sub = String(subCategory ?? '').trim();
+  return OFFICE_EXPENSE_SUBCATEGORY_ALIASES[sub] || sub;
 }
 
 export const EXPENSE_SUBCATEGORY_MAP = {
@@ -21,6 +31,7 @@ export const EXPENSE_SUBCATEGORY_MAP = {
     'ChatGPT',
     'Claude AI',
     'Cursor',
+    'ET',
     'Fireflies.ai',
     'Railway',
   ],
@@ -66,8 +77,9 @@ export const EXPENSE_SUBCATEGORY_MAP = {
     'Bouquet: Birthday / Visitors',
     'Cloths: Dusting',
     'Courier',
+    'CCTV Camera',
     'Delegate Fee',
-    'EMD',
+    'EMD/ Tender Fee',
     'Exhibition Fee',
     'Gift Item for Exhibitions',
     'Headphone',
@@ -163,8 +175,10 @@ export function validateSubCategoryForHead(expenseHead, subCategory) {
   }
   const allowed = EXPENSE_SUBCATEGORY_MAP[expenseHead];
   if (allowed.includes(value)) return;
-  const resolved = resolveTransportSubCategoryAlias(value);
-  if (allowed.includes(resolved)) return;
+  const resolvedTransport = resolveTransportSubCategoryAlias(value);
+  if (allowed.includes(resolvedTransport)) return;
+  const resolvedOffice = resolveOfficeExpenseSubCategoryAlias(value);
+  if (allowed.includes(resolvedOffice)) return;
   throw new Error('Sub Category does not match Expense Head');
 }
 
@@ -191,6 +205,7 @@ const COMPANY_GSTIN_SUBCATEGORIES = [
   ['AI Subscription', 'Claude AI'],
   ['AI Subscription', 'ChatGPT'],
   ['AI Subscription', 'Fireflies.ai'],
+  ['AI Subscription', 'ET'],
 ];
 
 const COMPANY_GSTIN_KEYS = new Set(

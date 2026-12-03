@@ -125,18 +125,17 @@ export default function ExpenseMonthlyPreviewModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-5xl overflow-hidden flex flex-col">
-        <DialogHeader>
-          <DialogTitle>Expense Preview</DialogTitle>
-          <DialogDescription>
-            Read-only view of all expenses for {monthLabel} {year}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4 overflow-y-auto min-h-0 flex-1 pr-1">
-          <div className="rounded-md border border-gray-200 bg-gray-50 px-4 py-3">
+      <DialogContent className="expense-monthly-preview-dialog">
+        <div className="expense-monthly-preview-header">
+          <DialogHeader className="expense-monthly-preview-header-text space-y-1.5 text-left">
+            <DialogTitle>Expense Preview</DialogTitle>
+            <DialogDescription>
+              Read-only view of all expenses for {monthLabel} {year}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="expense-monthly-preview-total">
             <p className="text-sm text-gray-600">Total Amount</p>
-            <p className="text-lg font-semibold text-[#212529] tabular-nums">
+            <p className="text-lg font-semibold text-[#212529] tabular-nums leading-tight">
               {loading
                 ? '…'
                 : `₹${totalAmount.toLocaleString('en-IN', {
@@ -145,7 +144,9 @@ export default function ExpenseMonthlyPreviewModal({
                   })}`}
             </p>
           </div>
+        </div>
 
+        <div className="expense-monthly-preview-body">
           {loading ? (
             <p className="text-sm text-gray-500 py-8 text-center">Loading expense records…</p>
           ) : error ? (
@@ -155,59 +156,57 @@ export default function ExpenseMonthlyPreviewModal({
               No expense records found for {monthLabel} {year}.
             </p>
           ) : (
-            <div className="border rounded-lg overflow-hidden">
-              <div className="w-full overflow-x-auto">
-                <Table className="min-w-[960px]">
-                  <TableHeader>
-                    <TableRow className="bg-gray-50">
-                      <TableHead className="whitespace-nowrap">Sr. #</TableHead>
-                      <TableHead className="whitespace-nowrap">Date</TableHead>
-                      <TableHead className="whitespace-nowrap">Expense Head</TableHead>
-                      <TableHead className="whitespace-nowrap">Sub Category</TableHead>
-                      <TableHead className="whitespace-nowrap">City</TableHead>
-                      <TableHead className="whitespace-nowrap">Purpose</TableHead>
-                      <TableHead className="whitespace-nowrap">From</TableHead>
-                      <TableHead className="whitespace-nowrap">To</TableHead>
-                      <TableHead className="whitespace-nowrap">Invoice Number</TableHead>
-                      <TableHead className="whitespace-nowrap">Company's GSTIN added in the Invoice</TableHead>
-                      <TableHead className="whitespace-nowrap text-right">Amount</TableHead>
+            <div className="expense-monthly-preview-table-wrap">
+              <Table className="w-full min-w-[960px]">
+                <TableHeader>
+                  <TableRow className="bg-gray-50">
+                    <TableHead className="whitespace-nowrap">Sr. #</TableHead>
+                    <TableHead className="whitespace-nowrap">Date</TableHead>
+                    <TableHead className="whitespace-nowrap">Expense Head</TableHead>
+                    <TableHead className="whitespace-nowrap">Sub Category</TableHead>
+                    <TableHead className="whitespace-nowrap">City</TableHead>
+                    <TableHead className="whitespace-nowrap">Purpose</TableHead>
+                    <TableHead className="whitespace-nowrap">From</TableHead>
+                    <TableHead className="whitespace-nowrap">To</TableHead>
+                    <TableHead className="whitespace-nowrap">Invoice Number</TableHead>
+                    <TableHead className="whitespace-nowrap">Company's GSTIN</TableHead>
+                    <TableHead className="whitespace-nowrap text-right">Amount</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((expense, index) => (
+                    <TableRow
+                      key={expense.expenseId || `${expense.date}-${index}`}
+                      className={index % 2 === 0 ? 'bg-white' : 'bg-gray-50'}
+                    >
+                      <TableCell className="whitespace-nowrap">{index + 1}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {formatDateCell(expense.date)}
+                      </TableCell>
+                      <TableCell>{displayCell(expense.expenseHead)}</TableCell>
+                      <TableCell>{displayCell(expense.subCategory)}</TableCell>
+                      <TableCell>{displayCell(expense.location)}</TableCell>
+                      <TableCell className="max-w-[12rem]">
+                        <div className="truncate" title={expense.purpose || undefined}>
+                          {displayCell(expense.purpose)}
+                        </div>
+                      </TableCell>
+                      <TableCell>{displayCell(expense.fromLocation)}</TableCell>
+                      <TableCell>{displayCell(expense.toLocation)}</TableCell>
+                      <TableCell>{displayCell(expense.billNumber)}</TableCell>
+                      <TableCell>{displayCell(expense.companyGstIn)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-right tabular-nums">
+                        {formatAmount(expense.amount, expense.currency)}
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rows.map((expense, index) => (
-                      <TableRow
-                        key={expense.expenseId || `${expense.date}-${index}`}
-                        className={index % 2 === 0 ? 'bg-white' : 'bg-gray-50'}
-                      >
-                        <TableCell className="whitespace-nowrap">{index + 1}</TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {formatDateCell(expense.date)}
-                        </TableCell>
-                        <TableCell>{displayCell(expense.expenseHead)}</TableCell>
-                        <TableCell>{displayCell(expense.subCategory)}</TableCell>
-                        <TableCell>{displayCell(expense.location)}</TableCell>
-                        <TableCell className="max-w-[12rem]">
-                          <div className="truncate" title={expense.purpose || undefined}>
-                            {displayCell(expense.purpose)}
-                          </div>
-                        </TableCell>
-                        <TableCell>{displayCell(expense.fromLocation)}</TableCell>
-                        <TableCell>{displayCell(expense.toLocation)}</TableCell>
-                        <TableCell>{displayCell(expense.billNumber)}</TableCell>
-                        <TableCell>{displayCell(expense.companyGstIn)}</TableCell>
-                        <TableCell className="whitespace-nowrap text-right tabular-nums">
-                          {formatAmount(expense.amount, expense.currency)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                  ))}
+                </TableBody>
+              </Table>
             </div>
           )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <Button type="button" variant="outline" onClick={onClose}>
             Close
           </Button>

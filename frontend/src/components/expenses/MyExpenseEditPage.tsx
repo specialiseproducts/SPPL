@@ -357,14 +357,15 @@ export default function MyExpenseEditPage(props: MyExpenseEditPageProps) {
       ) : null}
 
       <div
+        className="expense-review-split"
         style={{
           flex: 1,
           overflow: 'hidden',
           minHeight: 0,
-          marginTop: '24px',
+          marginTop: '16px',
           display: 'grid',
-          gridTemplateColumns: '35% 65%',
-          gap: '24px',
+          gridTemplateColumns: 'minmax(360px, 46%) minmax(0, 1fr)',
+          gap: '16px',
           width: '100%',
           alignItems: 'stretch',
         }}

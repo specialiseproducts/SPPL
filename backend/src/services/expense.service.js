@@ -7,6 +7,7 @@
 
 import * as ExpenseModel from '../models/Expenses.js';
 import * as ExpenseDocumentsModel from '../models/ExpenseDocuments.js';
+import * as ExpenseExportVersionsModel from '../models/ExpenseExportVersions.js';
 import * as EmployeeModel from '../models/EmployeeMaster.js';
 import {
   isCanonicalExpenseHead,
@@ -458,30 +459,36 @@ export const createExpense = async (expenseData, documents = [], authUser = null
 
     let resolvedServiceProvider = serviceProvider;
     let resolvedLocation = location;
-    if (resolvedServiceProvider) {
-      resolvedServiceProvider = await ExpenseMasterValuesModel.ensureMasterValue(
-        ExpenseMasterValuesModel.MASTER_TYPES.SERVICE_PROVIDER,
-        resolvedServiceProvider,
-      );
-    }
-    if (resolvedLocation) {
-      resolvedLocation = await ExpenseMasterValuesModel.ensureMasterValue(
-        ExpenseMasterValuesModel.MASTER_TYPES.LOCATION,
-        resolvedLocation,
-      );
-    }
-    if (fromLoc) {
-      fromLoc = await ExpenseMasterValuesModel.ensureMasterValue(
-        ExpenseMasterValuesModel.MASTER_TYPES.LOCATION,
-        fromLoc,
-      );
-    }
-    if (toLoc) {
-      toLoc = await ExpenseMasterValuesModel.ensureMasterValue(
-        ExpenseMasterValuesModel.MASTER_TYPES.LOCATION,
-        toLoc,
-      );
-    }
+    const [ensuredSp, ensuredLoc, ensuredFrom, ensuredTo] = await Promise.all([
+      resolvedServiceProvider
+        ? ExpenseMasterValuesModel.ensureMasterValue(
+            ExpenseMasterValuesModel.MASTER_TYPES.SERVICE_PROVIDER,
+            resolvedServiceProvider,
+          )
+        : Promise.resolve(resolvedServiceProvider),
+      resolvedLocation
+        ? ExpenseMasterValuesModel.ensureMasterValue(
+            ExpenseMasterValuesModel.MASTER_TYPES.LOCATION,
+            resolvedLocation,
+          )
+        : Promise.resolve(resolvedLocation),
+      fromLoc
+        ? ExpenseMasterValuesModel.ensureMasterValue(
+            ExpenseMasterValuesModel.MASTER_TYPES.LOCATION,
+            fromLoc,
+          )
+        : Promise.resolve(fromLoc),
+      toLoc
+        ? ExpenseMasterValuesModel.ensureMasterValue(
+            ExpenseMasterValuesModel.MASTER_TYPES.LOCATION,
+            toLoc,
+          )
+        : Promise.resolve(toLoc),
+    ]);
+    resolvedServiceProvider = ensuredSp;
+    resolvedLocation = ensuredLoc;
+    fromLoc = ensuredFrom;
+    toLoc = ensuredTo;
 
     if (pnrNo && isTravelTicketWithPnr(expenseHead, subCategory || '')) {
       travelExtras.pnrNo = pnrNo;
@@ -694,28 +701,26 @@ export const createExpense = async (expenseData, documents = [], authUser = null
         mergedDocuments.push(...raw.documents);
       }
     }
-    const savedDocuments = [];
-
-    for (const document of mergedDocuments) {
-      if (!document?.fileName || !document?.fileUrl) {
-        continue;
-      }
-
-      const saved = await ExpenseDocumentsModel.createDocument({
-        expenseId: expense.expenseId,
-        fileName: document.fileName,
-        fileUrl: document.fileUrl,
-        created_by_employee_code: auditFields.created_by_employee_code || '',
-        created_by_name: auditFields.created_by_name || '',
-        created_by_role: auditFields.created_by_role || '',
-        created_by_user_id: auditFields.created_by_user_id || '',
-        created_by_first_name: auditFields.created_by_first_name || '',
-        created_by_last_name: auditFields.created_by_last_name || '',
-        created_by: auditFields.created_by || '',
-      });
-
-      savedDocuments.push(saved);
-    }
+    const savedDocuments = (
+      await Promise.all(
+        mergedDocuments
+          .filter((document) => document?.fileName && document?.fileUrl)
+          .map((document) =>
+            ExpenseDocumentsModel.createDocument({
+              expenseId: expense.expenseId,
+              fileName: document.fileName,
+              fileUrl: document.fileUrl,
+              created_by_employee_code: auditFields.created_by_employee_code || '',
+              created_by_name: auditFields.created_by_name || '',
+              created_by_role: auditFields.created_by_role || '',
+              created_by_user_id: auditFields.created_by_user_id || '',
+              created_by_first_name: auditFields.created_by_first_name || '',
+              created_by_last_name: auditFields.created_by_last_name || '',
+              created_by: auditFields.created_by || '',
+            }),
+          ),
+      )
+    );
 
     void ExpenseNotificationEmitters.emitExpenseSubmitted(expense, authUser?.employeeCode);
 
@@ -942,22 +947,24 @@ export const updateExpense = async (expenseId, updateData, authUser = null, effe
     // rows so table storage matches the inline documents (do not delete old rows first).
     if (replacementDocs.length > 0) {
       const previousDocs = await ExpenseDocumentsModel.getDocumentsByExpenseId(canonicalExpenseId);
-      for (const doc of replacementDocs) {
-        await ExpenseDocumentsModel.createDocument({
-          expenseId: canonicalExpenseId,
-          fileName: doc.fileName || 'document',
-          fileUrl: doc.fileUrl,
-          created_by_employee_code:
-            authUser?.employeeCode || existing.created_by_employee_code || '',
-          created_by_name: authUser?.fullName || existing.created_by_name || '',
-          created_by_role: authUser?.role || existing.created_by_role || '',
-        });
-      }
-      for (const d of previousDocs || []) {
-        if (d?.documentId) {
-          await ExpenseDocumentsModel.deleteDocument(d.documentId);
-        }
-      }
+      await Promise.all(
+        replacementDocs.map((doc) =>
+          ExpenseDocumentsModel.createDocument({
+            expenseId: canonicalExpenseId,
+            fileName: doc.fileName || 'document',
+            fileUrl: doc.fileUrl,
+            created_by_employee_code:
+              authUser?.employeeCode || existing.created_by_employee_code || '',
+            created_by_name: authUser?.fullName || existing.created_by_name || '',
+            created_by_role: authUser?.role || existing.created_by_role || '',
+          }),
+        ),
+      );
+      await Promise.all(
+        (previousDocs || [])
+          .filter((d) => d?.documentId)
+          .map((d) => ExpenseDocumentsModel.deleteDocument(d.documentId)),
+      );
     }
 
     await logActivity({
@@ -1212,6 +1219,166 @@ export const getPendingPreviousExportExpenses = async (
   return rows.map((row) => toExpenseListDto(row, enrichExpenseRow));
 };
 
+function resolveExportTargetEmployeeCode(requestedCode, authUser, effectiveRole) {
+  const selfCode = String(authUser?.employeeCode || '').trim();
+  let targetCode = selfCode;
+  const requested = String(requestedCode || '').trim();
+
+  if (canAccessAllExpenseRecords(effectiveRole) && requested) {
+    targetCode = requested;
+  } else if (requested && requested !== selfCode) {
+    const err = new Error('Forbidden');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (!targetCode) {
+    const err = new Error('employeeCode is required');
+    err.statusCode = 400;
+    throw err;
+  }
+  return targetCode;
+}
+
+function normalizeExpenseIdSet(ids) {
+  return [
+    ...new Set(
+      (Array.isArray(ids) ? ids : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+}
+
+function expenseIdSetsEqual(a, b) {
+  const left = normalizeExpenseIdSet(a);
+  const right = normalizeExpenseIdSet(b);
+  if (left.length !== right.length) return false;
+  return left.every((id, idx) => id === right[idx]);
+}
+
+/**
+ * Compare last successfully exported snapshot vs currently eligible month records.
+ * GET /api/expenses/export/version-info
+ */
+export const getExpenseExportVersionInfo = async (
+  { month, year, employeeCode: requestedCode } = {},
+  authUser,
+  effectiveRole,
+) => {
+  const mm = String(month ?? '').trim().padStart(2, '0');
+  const yyyy = String(year ?? '').trim();
+  if (!/^\d{2}$/.test(mm) || Number(mm) < 1 || Number(mm) > 12 || !/^\d{4}$/.test(yyyy)) {
+    const err = new Error('month and year are required (MM and YYYY)');
+    err.statusCode = 400;
+    throw err;
+  }
+  const monthYear = `${mm}-${yyyy}`;
+  const targetCode = resolveExportTargetEmployeeCode(requestedCode, authUser, effectiveRole);
+
+  const latestRows = await ExpenseModel.queryExpensesForExportMonthYear(targetCode, mm, yyyy);
+  const latestExpenseIds = normalizeExpenseIdSet(
+    latestRows.map((row) => row.expenseId || row.expense_id),
+  );
+
+  const snapshot = await ExpenseExportVersionsModel.getExportVersion(targetCode, monthYear);
+  const previousExpenseIds = normalizeExpenseIdSet(snapshot?.expenseIds);
+  const hasPrevious = previousExpenseIds.length > 0;
+  const datasetChanged = hasPrevious && !expenseIdSetsEqual(previousExpenseIds, latestExpenseIds);
+
+  return {
+    employeeCode: targetCode,
+    monthYear,
+    hasPrevious,
+    datasetChanged,
+    previousCount: previousExpenseIds.length,
+    previousExpenseIds,
+    previousVersion: snapshot?.version || null,
+    previousExportedAt: snapshot?.exportedAt || null,
+    latestCount: latestExpenseIds.length,
+    latestExpenseIds,
+  };
+};
+
+/**
+ * Persist last successful "latest" export membership for employee+month.
+ * POST /api/expenses/export/save-version — only after successful PDF generation.
+ */
+export const saveExpenseExportVersion = async (body, authUser, effectiveRole) => {
+  const mm = String(body?.month ?? '').trim().padStart(2, '0');
+  const yyyy = String(body?.year ?? '').trim();
+  if (!/^\d{2}$/.test(mm) || Number(mm) < 1 || Number(mm) > 12 || !/^\d{4}$/.test(yyyy)) {
+    const err = new Error('month and year are required (MM and YYYY)');
+    err.statusCode = 400;
+    throw err;
+  }
+  const monthYear = `${mm}-${yyyy}`;
+  const targetCode = resolveExportTargetEmployeeCode(
+    body?.employeeCode,
+    authUser,
+    effectiveRole,
+  );
+
+  const latestRows = await ExpenseModel.queryExpensesForExportMonthYear(targetCode, mm, yyyy);
+  const latestExpenseIds = normalizeExpenseIdSet(
+    latestRows.map((row) => row.expenseId || row.expense_id),
+  );
+  const requestedIds = normalizeExpenseIdSet(body?.expenseIds);
+
+  // Server trusts only the currently eligible dataset for advancing the version.
+  if (requestedIds.length > 0 && !expenseIdSetsEqual(requestedIds, latestExpenseIds)) {
+    const err = new Error(
+      'Export version expenseIds must match the current eligible approved dataset for this employee and month',
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (latestExpenseIds.length === 0) {
+    const err = new Error('No eligible expenses to save as an export version');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const existing = await ExpenseExportVersionsModel.getExportVersion(targetCode, monthYear);
+  const now = new Date().toISOString();
+  const nextVersion = Number(existing?.version || 0) + 1;
+  const history = Array.isArray(existing?.history) ? [...existing.history] : [];
+  if (existing?.expenseIds?.length) {
+    history.push({
+      version: existing.version,
+      expenseIds: normalizeExpenseIdSet(existing.expenseIds),
+      exportedAt: existing.exportedAt || '',
+      exportBatch: existing.exportBatch || '',
+      rowCount: normalizeExpenseIdSet(existing.expenseIds).length,
+    });
+  }
+
+  const item = {
+    versionKey: ExpenseExportVersionsModel.buildExportVersionKey(targetCode, monthYear),
+    employeeCode: targetCode,
+    monthYear,
+    version: nextVersion,
+    expenseIds: latestExpenseIds,
+    rowCount: latestExpenseIds.length,
+    exportedAt: now,
+    exportBatch: String(body?.exportBatch || '').trim() || `export-${now}`,
+    exportedBy: String(authUser?.employeeCode || '').trim(),
+    history: history.slice(-20),
+    updatedAt: now,
+  };
+
+  const saved = await ExpenseExportVersionsModel.putExportVersion(item);
+  return {
+    employeeCode: targetCode,
+    monthYear,
+    version: saved.version,
+    rowCount: saved.rowCount,
+    expenseIds: saved.expenseIds,
+    exportedAt: saved.exportedAt,
+  };
+};
+
 /**
  * Mark expenses Exported or Skipped after a successful export (or intentional skip).
  * Status updates happen only when the client confirms Excel succeeded for Exported.
@@ -1243,9 +1410,13 @@ export const markExpenseExportStatuses = async (body, authUser, effectiveRole) =
   const exportedYear =
     status === EXPENSE_EXPORT_STATUS.EXPORTED ? String(body?.exportedYear || '').trim() : '';
 
+  const existingRows = await Promise.all(ids.map((expenseId) => ExpenseModel.getExpenseById(expenseId)));
   const updated = [];
-  for (const expenseId of ids) {
-    const existing = await ExpenseModel.getExpenseById(expenseId);
+  const updateJobs = [];
+
+  for (let i = 0; i < ids.length; i += 1) {
+    const expenseId = ids[i];
+    const existing = existingRows[i];
     if (!existing) {
       const err = new Error(`Expense not found: ${expenseId}`);
       err.statusCode = 404;
@@ -1290,8 +1461,14 @@ export const markExpenseExportStatuses = async (body, authUser, effectiveRole) =
       if (exportedYear) patch.exportedYear = exportedYear;
     }
 
-    const row = await ExpenseModel.updateExpense(existing.expenseId, patch);
-    updated.push(enrichExpenseRow(row));
+    updateJobs.push(
+      ExpenseModel.updateExpense(existing.expenseId, patch).then((row) => enrichExpenseRow(row)),
+    );
+  }
+
+  if (updateJobs.length > 0) {
+    const patched = await Promise.all(updateJobs);
+    updated.push(...patched);
   }
 
   await logActivity({

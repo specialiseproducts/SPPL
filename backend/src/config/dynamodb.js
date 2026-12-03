@@ -57,6 +57,8 @@ export const TABLES = {
     process.env.DYNAMODB_TABLE_EXPENSE_TRAVEL_RATE_SETTINGS || 'ExpenseTravelRateSettings',
   EXPENSE_MASTER_VALUES:
     process.env.DYNAMODB_TABLE_EXPENSE_MASTER_VALUES || 'ExpenseMasterValues',
+  EXPENSE_EXPORT_VERSIONS:
+    process.env.DYNAMODB_TABLE_EXPENSE_EXPORT_VERSIONS || 'ExpenseExportVersions',
   DAILY_PLANNER_TASKS:
     process.env.DYNAMODB_TABLE_DAILY_PLANNER_TASKS || 'DailyPlannerTasks',
   DAILY_PLANNER_TEAM_MAPPINGS:

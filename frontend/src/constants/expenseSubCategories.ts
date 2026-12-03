@@ -4,9 +4,19 @@ export const TRANSPORT_SUBCATEGORY_ALIASES: Readonly<Record<string, string>> = {
   'Train Ticket': 'Train',
 };
 
+/** Historical Office Expense label: EMD → EMD/ Tender Fee (selectable list uses the new label only). */
+export const OFFICE_EXPENSE_SUBCATEGORY_ALIASES: Readonly<Record<string, string>> = {
+  EMD: 'EMD/ Tender Fee',
+};
+
 export function resolveTransportSubCategoryAlias(subCategory: string): string {
   const sub = String(subCategory ?? '').trim();
   return TRANSPORT_SUBCATEGORY_ALIASES[sub] || sub;
+}
+
+export function resolveOfficeExpenseSubCategoryAlias(subCategory: string): string {
+  const sub = String(subCategory ?? '').trim();
+  return OFFICE_EXPENSE_SUBCATEGORY_ALIASES[sub] || sub;
 }
 
 export const EXPENSE_SUBCATEGORY_MAP = {
@@ -15,6 +25,7 @@ export const EXPENSE_SUBCATEGORY_MAP = {
     'ChatGPT',
     'Claude AI',
     'Cursor',
+    'ET',
     'Fireflies.ai',
     'Railway',
   ],
@@ -60,8 +71,9 @@ export const EXPENSE_SUBCATEGORY_MAP = {
     'Bouquet: Birthday / Visitors',
     'Cloths: Dusting',
     'Courier',
+    'CCTV Camera',
     'Delegate Fee',
-    'EMD',
+    'EMD/ Tender Fee',
     'Exhibition Fee',
     'Gift Item for Exhibitions',
     'Headphone',
@@ -159,7 +171,8 @@ export function isValidSubCategoryForHead(head: string, subCategory: string): bo
   const opts = getSubcategoriesForHead(head);
   const value = String(subCategory ?? '').trim();
   if (opts.includes(value)) return true;
-  return opts.includes(resolveTransportSubCategoryAlias(value));
+  if (opts.includes(resolveTransportSubCategoryAlias(value))) return true;
+  return opts.includes(resolveOfficeExpenseSubCategoryAlias(value));
 }
 
 /** Exact Expense Head → Subcategory pairs that show Company GSTIN (Yes/No). */
@@ -185,6 +198,7 @@ const COMPANY_GSTIN_SUBCATEGORIES: ReadonlyArray<readonly [string, string]> = [
   ['AI Subscription', 'Claude AI'],
   ['AI Subscription', 'ChatGPT'],
   ['AI Subscription', 'Fireflies.ai'],
+  ['AI Subscription', 'ET'],
 ];
 
 const COMPANY_GSTIN_KEYS = new Set(

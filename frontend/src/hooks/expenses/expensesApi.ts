@@ -334,6 +334,78 @@ export async function fetchPendingPreviousExportExpenses(options: {
   return res.data.map((row) => normalizeExpenseRow(row));
 }
 
+export type ExpenseExportVersionInfo = {
+  employeeCode: string;
+  monthYear: string;
+  hasPrevious: boolean;
+  datasetChanged: boolean;
+  previousCount: number;
+  previousExpenseIds: string[];
+  previousVersion: number | null;
+  previousExportedAt: string | null;
+  latestCount: number;
+  latestExpenseIds: string[];
+};
+
+export async function fetchExpenseExportVersionInfo(options: {
+  month: string;
+  year: string;
+  employeeCode?: string;
+}): Promise<ExpenseExportVersionInfo> {
+  const params = new URLSearchParams({
+    month: options.month,
+    year: options.year,
+  });
+  if (options.employeeCode) {
+    params.set('employeeCode', options.employeeCode);
+  }
+  const res = (await apiFetch(`/api/expenses/export/version-info?${params.toString()}`)) as {
+    success?: boolean;
+    data?: ExpenseExportVersionInfo;
+    message?: string;
+  };
+  if (!res?.success || !res.data) {
+    throw new Error(res?.message || 'Failed to load export version info');
+  }
+  return res.data;
+}
+
+export async function saveExpenseExportVersion(payload: {
+  month: string;
+  year: string;
+  employeeCode?: string;
+  expenseIds: string[];
+  exportBatch?: string;
+}): Promise<{
+  employeeCode: string;
+  monthYear: string;
+  version: number;
+  rowCount: number;
+  expenseIds: string[];
+  exportedAt: string;
+}> {
+  const res = (await apiFetch('/api/expenses/export/save-version', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })) as {
+    success?: boolean;
+    data?: {
+      employeeCode: string;
+      monthYear: string;
+      version: number;
+      rowCount: number;
+      expenseIds: string[];
+      exportedAt: string;
+    };
+    message?: string;
+  };
+  if (!res?.success || !res.data) {
+    throw new Error(res?.message || 'Failed to save export version');
+  }
+  return res.data;
+}
+
 export async function markExpenseExportStatuses(payload: {
   expenseIds: string[];
   status: 'Exported' | 'Skipped';

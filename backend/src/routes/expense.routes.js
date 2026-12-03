@@ -76,6 +76,8 @@ router.post('/edit-requests/:requestId/approve', ExpenseController.approveExpens
 router.post('/edit-requests/:requestId/reject', ExpenseController.rejectExpenseEditRequest);
 router.get('/export/records', ExpenseController.getExpensesForExport);
 router.get('/export/pending-previous', ExpenseController.getPendingPreviousExportExpenses);
+router.get('/export/version-info', ExpenseController.getExpenseExportVersionInfo);
+router.post('/export/save-version', ExpenseController.saveExpenseExportVersion);
 router.post('/export/mark-status', ExpenseController.markExpenseExportStatuses);
 router.post('/:id/approve', ExpenseController.approveExpense);
 router.post('/:id/reject', ExpenseController.rejectExpense);

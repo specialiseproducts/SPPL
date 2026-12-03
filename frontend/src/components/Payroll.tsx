@@ -80,7 +80,7 @@ export default function Payroll({ user, moduleRole }: PayrollProps) {
 
         {visibleTabs.includes('team-calendar') ? (
           <TabsContent value="team-calendar" className="mt-6 outline-none">
-            <TeamCalendarTab />
+            <TeamCalendarTab moduleRole={moduleRole} />
           </TabsContent>
         ) : null}
 

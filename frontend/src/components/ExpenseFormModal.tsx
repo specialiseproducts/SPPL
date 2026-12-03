@@ -75,8 +75,7 @@ const SUB_CATEGORY_UNSET = '__unset__';
 const FUEL_TYPE_UNSET = '__fuel_unset__';
 const SUPPORTING_FILE_EXT = /\.(doc|docx|pdf|jpg|jpeg|png|xls|xlsx)$/i;
 const AMOUNT_INPUT_PATTERN = /^-?\d*(\.\d{0,2})?$/;
-const EXPENSE_FILE_INPUT_CLASS =
-  'flex h-10 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:mr-3 file:rounded file:border-0 file:bg-sky-100 file:px-3 file:py-1.5 file:text-base file:font-semibold file:text-sky-800 hover:file:bg-sky-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300';
+const EXPENSE_FILE_INPUT_CLASS = 'expense-file-input';
 /** Create form layout classes — see styles/expenseCreateForm.css */
 const CREATE_FORM_GRID = 'expense-create-form-grid';
 const CREATE_FIELD_SHELL = 'expense-create-field';
@@ -1067,7 +1066,7 @@ export default function ExpenseFormModal({
                           }}
                           className={EXPENSE_FILE_INPUT_CLASS}
                         />
-                        <Upload className="h-5 w-5 shrink-0 text-gray-400" />
+                        <Upload className="h-5 w-5 shrink-0 text-[#007BFF]" />
                       </div>
                     </div>
                     <p className={CREATE_FIELD_HINT}>JPG, JPEG, PNG — arrival date &amp; time proof</p>
@@ -1125,7 +1124,7 @@ export default function ExpenseFormModal({
                           }}
                           className={EXPENSE_FILE_INPUT_CLASS}
                         />
-                        <Upload className="h-5 w-5 shrink-0 text-gray-400" />
+                        <Upload className="h-5 w-5 shrink-0 text-[#007BFF]" />
                       </div>
                     </div>
                     <p className={CREATE_FIELD_HINT}>JPG, JPEG, PNG — departure date &amp; time proof</p>
@@ -1156,34 +1155,52 @@ export default function ExpenseFormModal({
                 </>
               ) : null}
 
+              {/* ROW 2: Amount, From, To */}
               {!isOutstationTravel ? (
                 <div className={CREATE_FIELD_SHELL}>
                   <div className={CREATE_FIELD_ROW}>
-                    <Label htmlFor="purpose" className={CREATE_FIELD_LABEL}>
-                      {withRequiredMark('Purpose')}
+                    <Label htmlFor="amount" className={CREATE_FIELD_LABEL}>
+                      {amountFieldLabel(activeCurrency)}
                     </Label>
                     <Input
-                      id="purpose"
-                      className={CREATE_FIELD_CONTROL}
-                      placeholder="Enter purpose of expense"
-                      value={formData.purpose}
-                      onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
+                      id="amount"
+                      type="text"
+                      inputMode="decimal"
+                      className={cn(CREATE_FIELD_CONTROL, isAutoAmount ? 'bg-gray-50' : '')}
+                      placeholder={isAutoAmount ? 'Auto calculated' : '0.00'}
+                      value={formData.amount}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        if (next === '' || AMOUNT_INPUT_PATTERN.test(next)) {
+                          setFormData({ ...formData, amount: next });
+                        }
+                      }}
+                      disabled={isAutoAmount}
+                      readOnly={isAutoAmount}
                     />
                   </div>
+                  {isAutoAmount ? (
+                    <p className={CREATE_FIELD_HINT}>
+                      Auto-calculated using configured travel rates.
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
 
-              {!isOutstationTravel ? (
+              {!isOutstationTravel && (showTicketTransport || showTravelDetail) ? (
                 <div className={CREATE_FIELD_SHELL}>
-                  <ExpenseSearchableCombobox
-                    id="location"
-                    label={withRequiredMark('City')}
-                    layout="inline"
-                    placeholder="Enter city"
-                    value={formData.location}
-                    options={locationOptions}
-                    onChange={(value) => setFormData({ ...formData, location: value })}
-                  />
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="from_location" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('From')}
+                    </Label>
+                    <Input
+                      id="from_location"
+                      className={CREATE_FIELD_CONTROL}
+                      placeholder={showTravelDetail ? 'Start location' : 'From'}
+                      value={formData.fromLocation}
+                      onChange={(e) => setFormData({ ...formData, fromLocation: e.target.value })}
+                    />
+                  </div>
                 </div>
               ) : null}
 
@@ -1204,20 +1221,18 @@ export default function ExpenseFormModal({
                 </div>
               ) : null}
 
-              {!isOutstationTravel && (showTicketTransport || showTravelDetail) ? (
+              {/* ROW 3: City, Service Provider, Invoice */}
+              {!isOutstationTravel ? (
                 <div className={CREATE_FIELD_SHELL}>
-                  <div className={CREATE_FIELD_ROW}>
-                    <Label htmlFor="from_location" className={CREATE_FIELD_LABEL}>
-                      {withRequiredMark('From')}
-                    </Label>
-                    <Input
-                      id="from_location"
-                      className={CREATE_FIELD_CONTROL}
-                      placeholder={showTravelDetail ? 'Start location' : 'From'}
-                      value={formData.fromLocation}
-                      onChange={(e) => setFormData({ ...formData, fromLocation: e.target.value })}
-                    />
-                  </div>
+                  <ExpenseSearchableCombobox
+                    id="location"
+                    label={withRequiredMark('City')}
+                    layout="inline"
+                    placeholder="Enter city"
+                    value={formData.location}
+                    options={locationOptions}
+                    onChange={(value) => setFormData({ ...formData, location: value })}
+                  />
                 </div>
               ) : null}
 
@@ -1252,11 +1267,12 @@ export default function ExpenseFormModal({
                 </div>
               ) : null}
 
+              {/* ROW 4: GSTIN, Supporting Document, Upload */}
               {!isOutstationTravel && !showTravelDetail && showGstField ? (
                 <div className={CREATE_FIELD_SHELL}>
                   <div className={CREATE_FIELD_ROW}>
                     <Label htmlFor="company_gst_in" className={CREATE_FIELD_LABEL}>
-                      {withRequiredMark("Company's GSTIN added in the Invoice")}
+                      {withRequiredMark("GSTIN / Company's GSTIN added in the Invoice")}
                     </Label>
                     <div className={CREATE_FIELD_CONTROL}>
                       <Select
@@ -1310,7 +1326,7 @@ export default function ExpenseFormModal({
                 <div className={CREATE_FIELD_SHELL}>
                   <div className={CREATE_FIELD_ROW}>
                     <Label htmlFor="supporting_file" className={CREATE_FIELD_LABEL}>
-                      {withRequiredMark('Upload supporting document')}
+                      {withRequiredMark('Upload Supporting Document')}
                     </Label>
                     <div className={cn(CREATE_FIELD_CONTROL, 'flex items-center gap-2')}>
                       <input
@@ -1331,13 +1347,31 @@ export default function ExpenseFormModal({
                         }}
                         className={EXPENSE_FILE_INPUT_CLASS}
                       />
-                      <Upload className="h-5 w-5 shrink-0 text-gray-400" />
+                      <Upload className="h-5 w-5 shrink-0 text-[#007BFF]" />
                     </div>
                   </div>
                   <p className={CREATE_FIELD_HINT}>DOC, DOCX, PDF, JPG, JPEG, PNG, XLS, XLSX</p>
                   {selectedFile ? (
                     <p className={CREATE_FIELD_HINT_OK}>✓ {selectedFile.name}</p>
                   ) : null}
+                </div>
+              ) : null}
+
+              {/* ROW 5+: dynamic / additional fields */}
+              {!isOutstationTravel ? (
+                <div className={CREATE_FIELD_SHELL}>
+                  <div className={CREATE_FIELD_ROW}>
+                    <Label htmlFor="purpose" className={CREATE_FIELD_LABEL}>
+                      {withRequiredMark('Purpose')}
+                    </Label>
+                    <Input
+                      id="purpose"
+                      className={CREATE_FIELD_CONTROL}
+                      placeholder="Enter purpose of expense"
+                      value={formData.purpose}
+                      onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
+                    />
+                  </div>
                 </div>
               ) : null}
 
@@ -1453,37 +1487,6 @@ export default function ExpenseFormModal({
                     </div>
                   </div>
                 </>
-              ) : null}
-
-              {!isOutstationTravel ? (
-                <div className={CREATE_FIELD_SHELL}>
-                  <div className={CREATE_FIELD_ROW}>
-                    <Label htmlFor="amount" className={CREATE_FIELD_LABEL}>
-                      {amountFieldLabel(activeCurrency)}
-                    </Label>
-                    <Input
-                      id="amount"
-                      type="text"
-                      inputMode="decimal"
-                      className={cn(CREATE_FIELD_CONTROL, isAutoAmount ? 'bg-gray-50' : '')}
-                      placeholder={isAutoAmount ? 'Auto calculated' : '0.00'}
-                      value={formData.amount}
-                      onChange={(e) => {
-                        const next = e.target.value;
-                        if (next === '' || AMOUNT_INPUT_PATTERN.test(next)) {
-                          setFormData({ ...formData, amount: next });
-                        }
-                      }}
-                      disabled={isAutoAmount}
-                      readOnly={isAutoAmount}
-                    />
-                  </div>
-                  {isAutoAmount ? (
-                    <p className={CREATE_FIELD_HINT}>
-                      Auto-calculated using configured travel rates.
-                    </p>
-                  ) : null}
-                </div>
               ) : null}
 
               {!isOutstationTravel ? (

@@ -309,6 +309,46 @@ export const getPendingPreviousExportExpenses = async (req, res, next) => {
 };
 
 /**
+ * Last export snapshot vs current eligible dataset for a month.
+ * GET /api/expenses/export/version-info?month=MM&year=YYYY&employeeCode=
+ */
+export const getExpenseExportVersionInfo = async (req, res, next) => {
+  try {
+    const data = await ExpenseService.getExpenseExportVersionInfo(
+      {
+        month: req.query.month,
+        year: req.query.year,
+        employeeCode: req.query.employeeCode || req.query.employeeId,
+      },
+      req.user,
+      req.effectiveRole,
+    );
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    log.error('Get expense export version info controller error:', error);
+    next(error);
+  }
+};
+
+/**
+ * Persist last successful latest-export membership (after PDF success).
+ * POST /api/expenses/export/save-version
+ */
+export const saveExpenseExportVersion = async (req, res, next) => {
+  try {
+    const data = await ExpenseService.saveExpenseExportVersion(
+      req.body || {},
+      req.user,
+      req.effectiveRole,
+    );
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    log.error('Save expense export version controller error:', error);
+    next(error);
+  }
+};
+
+/**
  * Mark expenses as Exported or Skipped after export actions.
  * POST /api/expenses/export/mark-status
  */

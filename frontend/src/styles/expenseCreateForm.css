@@ -1,6 +1,6 @@
 /**
  * Create New Expense Record — field layout only.
- * Dedicated CSS so label widths stay consistent (project Tailwind omits many w-* / sm:w-* utilities).
+ * Labels above controls; 1→2→3 equal columns (responsive).
  */
 
 .expense-create-form-grid {
@@ -9,6 +9,7 @@
   grid-template-columns: minmax(0, 1fr);
   column-gap: 1.25rem;
   row-gap: 0.875rem;
+  align-items: start;
 }
 
 @media (min-width: 640px) {
@@ -32,18 +33,18 @@
 
 .expense-create-field-row {
   display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 0.5rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.375rem;
   width: 100%;
   min-width: 0;
 }
 
 .expense-create-field-label {
   box-sizing: border-box;
-  flex: 0 0 9rem;
-  width: 9rem;
-  max-width: 9rem;
+  flex: none;
+  width: 100%;
+  max-width: 100%;
   margin: 0 !important;
   display: block !important;
   font-size: 0.8125rem;
@@ -56,7 +57,8 @@
 
 .expense-create-field-control {
   box-sizing: border-box;
-  flex: 1 1 0%;
+  flex: none;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
 }
@@ -73,7 +75,7 @@
 .expense-create-field-hint {
   box-sizing: border-box;
   margin: 0.25rem 0 0;
-  padding-left: calc(9rem + 0.5rem);
+  padding-left: 0;
   font-size: 0.75rem;
   line-height: 1.25;
   color: #6b7280;
@@ -91,4 +93,141 @@
 
 .expense-create-field .relative:focus-within {
   z-index: 20;
+}
+
+/* Review Expense Record — side-by-side on desktop, stacked on small screens */
+@media (max-width: 900px) {
+  .expense-review-split {
+    grid-template-columns: minmax(0, 1fr) !important;
+    overflow: auto !important;
+  }
+}
+
+/**
+ * Monthly Expense Preview modal — ~95–96% width × ~92–94% height.
+ * Overrides DialogContent default sm:max-w-lg which otherwise keeps the dialog narrow.
+ */
+.expense-monthly-preview-dialog[data-slot='dialog-content'] {
+  width: min(96vw, calc(100% - 1.5rem)) !important;
+  max-width: min(96vw, calc(100% - 1.5rem)) !important;
+  height: min(94vh, calc(100% - 1.5rem));
+  max-height: min(94vh, calc(100% - 1.5rem)) !important;
+  display: flex !important;
+  flex-direction: column;
+  gap: 0.75rem;
+  overflow: hidden;
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.expense-monthly-preview-dialog .expense-monthly-preview-header {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding-right: 1.75rem; /* room for dialog close (X) */
+}
+
+.expense-monthly-preview-dialog .expense-monthly-preview-header-text {
+  flex: 1 1 12rem;
+  min-width: 0;
+  text-align: left;
+}
+
+.expense-monthly-preview-dialog .expense-monthly-preview-total {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  min-width: 10rem;
+  max-width: 16rem;
+  width: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.375rem;
+  background: #f9fafb;
+  padding: 0.5rem 0.875rem;
+  text-align: left;
+}
+
+@media (max-width: 640px) {
+  .expense-monthly-preview-dialog .expense-monthly-preview-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .expense-monthly-preview-dialog .expense-monthly-preview-total {
+    max-width: none;
+    width: 100%;
+  }
+}
+
+.expense-monthly-preview-dialog .expense-monthly-preview-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.expense-monthly-preview-dialog .expense-monthly-preview-table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.5rem;
+}
+
+/**
+ * Expense file input — blue "Choose File" text (compiled Tailwind lacks file:bg-[#…] / file:text-white).
+ * Filename stays the browser’s default dark/neutral colour beside the button.
+ */
+.expense-file-input {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: 2.5rem;
+  box-sizing: border-box;
+  border-radius: 0.375rem;
+  border: 1px solid var(--input, #e5e7eb);
+  background: transparent;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #212529;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+
+.expense-file-input:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #007bff;
+}
+
+.expense-file-input::file-selector-button {
+  margin-right: 0.75rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  padding: 0.375rem 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #007bff;
+  cursor: pointer;
+}
+
+.expense-file-input::-webkit-file-upload-button {
+  margin-right: 0.75rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  padding: 0.375rem 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #007bff;
+  cursor: pointer;
+}
+
+.expense-file-input::file-selector-button:hover,
+.expense-file-input::-webkit-file-upload-button:hover {
+  color: #0056b3;
 }
