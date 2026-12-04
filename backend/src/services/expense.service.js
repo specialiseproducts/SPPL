@@ -21,6 +21,7 @@ import {
   isAdmin,
   isDeveloper,
   isOwnedByUser,
+  isSuperAdmin,
 } from '../utils/accessControl.js';
 import { withApprovalDefaults } from '../utils/approval.js';
 import { buildSoftDeleteFields } from '../utils/softDelete.js';
@@ -159,9 +160,9 @@ function normalizeSupportingDocumentLabel(value, hasFile) {
   return 'No';
 }
 
-/** Admin/Developer audit roles may view any expense for detail/document preview. */
+/** Admin / Super Admin / Developer may view any expense for audit detail/document preview. */
 function canViewExpenseForAudit(effectiveRole) {
-  return isAdmin(effectiveRole) || isDeveloper(effectiveRole);
+  return isAdmin(effectiveRole) || isSuperAdmin(effectiveRole) || isDeveloper(effectiveRole);
 }
 
 function enrichExpenseRow(row) {
@@ -1030,7 +1031,7 @@ export const deleteExpense = async (expenseId, userId, authUser = null, effectiv
 };
 
 function assertCanModerateExpenseAudit(effectiveRole) {
-  if (!isAdmin(effectiveRole) && !isDeveloper(effectiveRole)) {
+  if (!isAdmin(effectiveRole) && !isSuperAdmin(effectiveRole) && !isDeveloper(effectiveRole)) {
     const err = new Error('Forbidden');
     err.statusCode = 403;
     throw err;
@@ -1038,7 +1039,7 @@ function assertCanModerateExpenseAudit(effectiveRole) {
 }
 
 /**
- * Active employee directory for Audit Expenses filter dropdown (Admin / Developer).
+ * Employee directory for Audit Expenses filter dropdown (Admin / Super Admin / Developer).
  * Uses expenses module authorization — not User Management module access.
  */
 export const getAuditEmployeeDirectory = async (options = {}, effectiveRole = 'User') => {
@@ -1048,7 +1049,7 @@ export const getAuditEmployeeDirectory = async (options = {}, effectiveRole = 'U
 };
 
 /**
- * Organization-wide expense list for Audit Expenses (Admin / Developer).
+ * Organization-wide expense list for Audit Expenses (Admin / Super Admin / Developer).
  * Filters are applied in DynamoDB (employeeId, month, year).
  */
 export const getExpensesForAudit = async (

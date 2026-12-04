@@ -1,7 +1,7 @@
 import * as ExpenseModel from '../models/Expenses.js';
 import * as ExpenseEditRequestsModel from '../models/ExpenseEditRequests.js';
 import * as EmployeeModel from '../models/EmployeeMaster.js';
-import { isOwnedByUser, isAdmin, isDeveloper } from '../utils/accessControl.js';
+import { isOwnedByUser, isAdmin, isDeveloper, isSuperAdmin } from '../utils/accessControl.js';
 import {
   computeOutstationDuration,
   computeOutstationTravelAllowanceAmount,
@@ -54,7 +54,7 @@ function resolveFieldKey(requestType) {
 }
 
 function assertCanModerateExpenseAudit(effectiveRole) {
-  if (!isAdmin(effectiveRole) && !isDeveloper(effectiveRole)) {
+  if (!isAdmin(effectiveRole) && !isSuperAdmin(effectiveRole) && !isDeveloper(effectiveRole)) {
     const err = new Error('Forbidden');
     err.statusCode = 403;
     throw err;
@@ -142,7 +142,12 @@ export async function listExpenseEditRequests(expenseId, authUser, effectiveRole
     err.statusCode = 404;
     throw err;
   }
-  if (!isAdmin(effectiveRole) && !isDeveloper(effectiveRole) && !isOwnedByUser(expense, authUser)) {
+  if (
+    !isAdmin(effectiveRole) &&
+    !isSuperAdmin(effectiveRole) &&
+    !isDeveloper(effectiveRole) &&
+    !isOwnedByUser(expense, authUser)
+  ) {
     const err = new Error('Forbidden');
     err.statusCode = 403;
     throw err;
