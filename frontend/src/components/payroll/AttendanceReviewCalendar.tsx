@@ -15,7 +15,7 @@ type Props = {
   location?: string | null;
   days: PayrollAttendanceDay[];
   loading?: boolean;
-  /** review = neutral (no colour); finalize = status colours + holiday display rules */
+  /** review = mostly neutral; finalize = full status colours + holiday display rules */
   mode: 'review' | 'finalize';
   trailingControls?: ReactNode;
   onViewChange: (next: { year: number; month: number }) => void;
@@ -34,6 +34,7 @@ export default function AttendanceReviewCalendar({
   onDayDoubleClick,
 }: Props) {
   const isFinalize = mode === 'finalize';
+  const isReview = mode === 'review';
 
   const byDate = useMemo(() => {
     const map = new Map<string, PayrollAttendanceDay>();
@@ -44,32 +45,34 @@ export default function AttendanceReviewCalendar({
   }, [days]);
 
   const lateArrivalByDate = useMemo(
-    () => (isFinalize ? buildLateArrivalNumberByDate(days) : new Map<string, number>()),
-    [days, isFinalize],
+    () =>
+      isFinalize
+        ? buildLateArrivalNumberByDate(days, location)
+        : new Map<string, number>(),
+    [days, isFinalize, location],
   );
 
   const styleFor = (cell: HolidayCalendarDayCell) => {
-    if (!cell.inMonth || !isFinalize) return null;
-    return classifyAttendanceCell(byDate.get(cell.iso), cell.iso, location);
+    if (!cell.inMonth) return null;
+    const style = classifyAttendanceCell(byDate.get(cell.iso), cell.iso, location);
+    if (isFinalize) return style;
+    // Review: only Less Working Hours gets the established visual treatment.
+    if (isReview && style.status === 'Less Working Hours') return style;
+    return null;
   };
 
   return (
     <div className="space-y-3">
       {isFinalize ? (
-        <div className="flex flex-wrap gap-x-4 gap-y-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-[11px] text-[#212529]">
-          {ATTENDANCE_STATUS_LEGEND.map((item) =>
-            item.ring ? (
-              <LegendRing key={item.status} ring={item.ring} label={item.status} />
-            ) : (
-              <LegendSwatch
-                key={item.status}
-                className={item.swatchClass}
-                label={item.status}
-              />
-            ),
-          )}
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold leading-none text-white">
+        <div className="att-legend" role="list" aria-label="Attendance status legend">
+          {ATTENDANCE_STATUS_LEGEND.map((item) => (
+            <span key={item.status} className="att-legend-item" role="listitem">
+              <span className={item.symbolClass} aria-hidden />
+              {item.status}
+            </span>
+          ))}
+          <span className="att-legend-item" role="listitem">
+            <span className="att-legend-late-badge" aria-hidden>
               #
             </span>
             Late arrival (after 10:30)
@@ -87,15 +90,33 @@ export default function AttendanceReviewCalendar({
         loadingLabel="Loading employee attendance…"
         dayCellMinHeight="8.75rem"
         suppressHolidayChrome={!isFinalize}
-        getDayCellClassName={
-          isFinalize ? (cell) => styleFor(cell)?.cellClassName : undefined
-        }
-        getDayNumberRing={
+        getDayCellClassName={(cell) => styleFor(cell)?.cellClassName}
+        getDayNumberRing={(cell) => {
+          const style = styleFor(cell);
+          if (!style?.encircleDate) return null;
+          return style.dateNumberRing;
+        }}
+        getDayHeaderPresentation={
           isFinalize
             ? (cell) => {
-                const style = styleFor(cell);
-                if (!style?.encircleDate) return null;
-                return style.dateNumberRing;
+                if (!cell.inMonth) return undefined;
+                const status = deriveAttendanceStatus(
+                  byDate.get(cell.iso),
+                  cell.iso,
+                  location,
+                );
+                if (
+                  status === 'Approved Leave' ||
+                  status === 'Unapproved Leave'
+                ) {
+                  return {
+                    forceHolidayDateColor: true,
+                    accentLabel: 'Leave',
+                    // Prefer Leave over company Holiday chrome when status is full-day leave.
+                    hideHolidayChrome: true,
+                  };
+                }
+                return undefined;
               }
             : undefined
         }
@@ -106,7 +127,7 @@ export default function AttendanceReviewCalendar({
                 if (!n) return null;
                 return (
                   <span
-                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white shadow-sm"
+                    className="att-late-badge"
                     title={`Late arrival #${n}`}
                     aria-label={`Late arrival ${n}`}
                   >
@@ -133,6 +154,13 @@ export default function AttendanceReviewCalendar({
             : null;
 
           if (!day) {
+            // Finalize: Holiday label already comes from the red header chrome.
+            if (isFinalize) {
+              if (status === 'Holiday') return null;
+              return (
+                <p className="text-[10px] text-muted-foreground">No record</p>
+              );
+            }
             return (
               <div className="space-y-0.5 text-[10px] leading-tight text-[#212529]">
                 {status === 'Holiday' ? (
@@ -144,11 +172,18 @@ export default function AttendanceReviewCalendar({
             );
           }
 
-          const showTimes = isFinalize ? Boolean(style?.showTimes) : true;
+          // Step 4 Finalize: colours/rings convey status — omit the Status text line.
+          // Full-day leave (approved or unapproved, single or multi-day) hides punches;
+          // red Leave label is rendered in the day header.
+          const isFullDayLeave =
+            status === 'Approved Leave' || status === 'Unapproved Leave';
+          const showPunchDetails = isFinalize
+            ? Boolean(style?.showTimes) && !isFullDayLeave
+            : true;
 
           return (
             <div className="space-y-0.5 text-[10px] leading-tight text-[#212529]">
-              {showTimes ? (
+              {showPunchDetails ? (
                 <>
                   <div className="tabular-nums">
                     <span className="text-muted-foreground">In </span>
@@ -162,13 +197,13 @@ export default function AttendanceReviewCalendar({
                     {day.workDurationLabel || '—'}
                   </div>
                 </>
-              ) : (
-                <div className="font-medium text-muted-foreground">Holiday</div>
-              )}
-              <div>
-                <span className="text-muted-foreground">Status </span>
-                <span className="font-medium">{status || '—'}</span>
-              </div>
+              ) : null}
+              {!isFinalize ? (
+                <div>
+                  <span className="text-muted-foreground">Status </span>
+                  <span className="font-medium">{status || '—'}</span>
+                </div>
+              ) : null}
               {day.hasMissingPunch ? (
                 <span className="text-orange-700 font-medium">Missing punch</span>
               ) : null}
@@ -182,35 +217,11 @@ export default function AttendanceReviewCalendar({
 
       {mode === 'review' && onDayDoubleClick ? (
         <p className="text-xs text-muted-foreground">
-          Double-click any date to edit In/Out times. Status is shown as text only during Review;
-          colour coding appears in Finalize. Location rules use this employee&apos;s Location (
-          {location || 'Office'}).
+          Double-click a Less Working Hours date to correct its status to Half Day or Present.
+          Colour coding for all statuses appears in Finalize. Location rules use this
+          employee&apos;s Location ({location || 'Office'}).
         </p>
       ) : null}
     </div>
-  );
-}
-
-function LegendSwatch({ className, label }: { className: string; label: string }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className={`inline-block h-3.5 w-3.5 shrink-0 rounded-sm ${className}`} />
-      {label}
-    </span>
-  );
-}
-
-function LegendRing({ ring, label }: { ring: 'amber' | 'rose'; label: string }) {
-  const ringClass =
-    ring === 'amber'
-      ? 'border-2 border-amber-500 bg-amber-50'
-      : 'border-2 border-rose-500 bg-rose-50';
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className={`inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full ${ringClass}`}>
-        <span className="h-1.5 w-1.5 rounded-full bg-current opacity-40" />
-      </span>
-      {label}
-    </span>
   );
 }

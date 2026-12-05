@@ -37,6 +37,18 @@ const CALENDAR_BODY_GRID: CSSProperties = {
   minHeight: '36rem',
 };
 
+export type DayHeaderPresentation = {
+  /** Force holiday-red date number without company-holiday chrome. */
+  forceHolidayDateColor?: boolean;
+  /** Centered holiday-red label (e.g. Leave). */
+  accentLabel?: string | null;
+  /**
+   * When true, omit the built-in Holiday label / declared name for this cell
+   * (date colour can still be forced via forceHolidayDateColor).
+   */
+  hideHolidayChrome?: boolean;
+};
+
 function HolidayDayCell({
   cell,
   cellIndex,
@@ -45,6 +57,7 @@ function HolidayDayCell({
   renderDayBadge,
   getDayCellClassName,
   getDayNumberRing,
+  getDayHeaderPresentation,
   dayCellMinHeight = '7.5rem',
   suppressHolidayChrome = false,
 }: {
@@ -55,7 +68,12 @@ function HolidayDayCell({
   /** Optional corner badge (e.g. late-arrival sequence). In-month only. */
   renderDayBadge?: (cell: HolidayCalendarDayCell) => ReactNode;
   getDayCellClassName?: (cell: HolidayCalendarDayCell) => string | undefined;
-  getDayNumberRing?: (cell: HolidayCalendarDayCell) => 'amber' | 'rose' | null | undefined;
+  getDayNumberRing?: (
+    cell: HolidayCalendarDayCell,
+  ) => 'unapproved' | 'lwh' | 'amber' | 'rose' | null | undefined;
+  getDayHeaderPresentation?: (
+    cell: HolidayCalendarDayCell,
+  ) => DayHeaderPresentation | undefined;
   dayCellMinHeight?: string;
   suppressHolidayChrome?: boolean;
 }) {
@@ -63,6 +81,11 @@ function HolidayDayCell({
   const interactive = Boolean(onDayDoubleClick) && cell.inMonth;
   const customBg = cell.inMonth ? getDayCellClassName?.(cell) : undefined;
   const badge = cell.inMonth ? renderDayBadge?.(cell) : null;
+  const headerPresentation = cell.inMonth
+    ? getDayHeaderPresentation?.(cell)
+    : undefined;
+  const hideHoliday =
+    suppressHolidayChrome || Boolean(headerPresentation?.hideHolidayChrome);
 
   return (
     <div
@@ -86,9 +109,11 @@ function HolidayDayCell({
       <CalendarHolidayDayHeader
         dayNumber={cell.date.getUTCDate()}
         inMonth={cell.inMonth}
-        isCompanyHoliday={suppressHolidayChrome ? false : cell.isCompanyHoliday}
-        holidayName={suppressHolidayChrome ? null : cell.holidayName}
+        isCompanyHoliday={hideHoliday ? false : cell.isCompanyHoliday}
+        holidayName={hideHoliday ? null : cell.holidayName}
         dateNumberRing={cell.inMonth ? getDayNumberRing?.(cell) ?? null : null}
+        forceHolidayDateColor={Boolean(headerPresentation?.forceHolidayDateColor)}
+        accentLabel={headerPresentation?.accentLabel ?? null}
       />
       {/* flex-1 fills remaining cell height below the date/holiday header */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -119,9 +144,18 @@ export type HolidayMonthCalendarProps = {
   /** Optional per-day background class (in-month only). Backward-compatible. */
   getDayCellClassName?: (cell: HolidayCalendarDayCell) => string | undefined;
   /** Optional date-number class override (e.g. warning rings). */
-  getDayNumberRing?: (cell: HolidayCalendarDayCell) => 'amber' | 'rose' | null | undefined;
+  getDayNumberRing?: (
+    cell: HolidayCalendarDayCell,
+  ) => 'unapproved' | 'lwh' | 'amber' | 'rose' | null | undefined;
   /** Optional corner badge (e.g. late-arrival sequence). Coexists with date rings. */
   renderDayBadge?: (cell: HolidayCalendarDayCell) => ReactNode;
+  /**
+   * Optional per-day header presentation (red date / Leave label).
+   * Used by Payroll Attendance Step 4 Finalize; other calendars omit this.
+   */
+  getDayHeaderPresentation?: (
+    cell: HolidayCalendarDayCell,
+  ) => DayHeaderPresentation | undefined;
   /** CSS min-height for each day cell. Default matches Daily Planner. */
   dayCellMinHeight?: string;
   /**
@@ -149,6 +183,7 @@ export default function HolidayMonthCalendar({
   renderDayBadge,
   getDayCellClassName,
   getDayNumberRing,
+  getDayHeaderPresentation,
   dayCellMinHeight = '7.5rem',
   suppressHolidayChrome = false,
 }: HolidayMonthCalendarProps) {
@@ -283,6 +318,7 @@ export default function HolidayMonthCalendar({
               renderDayBadge={renderDayBadge}
               getDayCellClassName={getDayCellClassName}
               getDayNumberRing={getDayNumberRing}
+              getDayHeaderPresentation={getDayHeaderPresentation}
               dayCellMinHeight={dayCellMinHeight}
               suppressHolidayChrome={suppressHolidayChrome}
             />

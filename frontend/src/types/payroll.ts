@@ -106,6 +106,11 @@ export interface PayrollAttendanceDay {
   leaveComparison?: PayrollAttendanceLeaveComparison;
   approvedLeaveType?: string | null;
   approvedLeaveHalfPeriod?: string | null;
+  /**
+   * Manual Review correction: when set to Present or Half Day, overrides punch-based
+   * Less Working Hours classification (does not override approved leave).
+   */
+  statusOverride?: 'Present' | 'Half Day' | string | null;
   monthStatus?: PayrollAttendanceMonthStatus;
 }
 

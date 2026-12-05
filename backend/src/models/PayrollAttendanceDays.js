@@ -57,6 +57,9 @@ export function toDayDto(row) {
     leaveComparison: String(row.leaveComparison || 'none').trim(),
     approvedLeaveType: row.approvedLeaveType || null,
     approvedLeaveHalfPeriod: row.approvedLeaveHalfPeriod || null,
+    statusOverride: row.statusOverride
+      ? String(row.statusOverride).trim()
+      : null,
     finalizedBy: row.finalizedBy ? String(row.finalizedBy).trim() : null,
     finalizedAt: row.finalizedAt || null,
     createdAt: row.createdAt || null,

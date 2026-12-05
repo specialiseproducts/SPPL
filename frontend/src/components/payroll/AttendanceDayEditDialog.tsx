@@ -8,10 +8,17 @@ import {
   DialogTitle,
 } from '../ui/dialog';
 import { Button } from '../ui/button';
+import { Label } from '../ui/label';
 import type { PayrollAttendanceDay } from '../../types/payroll';
 import TwentyFourHourTimeInput from './TwentyFourHourTimeInput';
 import { liveAttendanceWorkDurationLabel } from '../../utils/attendanceDuration';
 import { deriveAttendanceStatus } from '../../utils/attendanceCalendarRules';
+
+export type AttendanceDaySavePayload = {
+  inTime: string;
+  outTime: string;
+  statusOverride?: 'Present' | 'Half Day';
+};
 
 type Props = {
   open: boolean;
@@ -20,8 +27,10 @@ type Props = {
   location?: string | null;
   readOnly?: boolean;
   saving?: boolean;
+  /** Step 3 Review: correct Less Working Hours → Half Day or Present. */
+  lwhCorrection?: boolean;
   onClose: () => void;
-  onSave: (times: { inTime: string; outTime: string }) => void;
+  onSave: (payload: AttendanceDaySavePayload) => void;
 };
 
 export default function AttendanceDayEditDialog({
@@ -31,11 +40,13 @@ export default function AttendanceDayEditDialog({
   location = null,
   readOnly = false,
   saving = false,
+  lwhCorrection = false,
   onClose,
   onSave,
 }: Props) {
   const [inTime, setInTime] = useState('');
   const [outTime, setOutTime] = useState('');
+  const [statusChoice, setStatusChoice] = useState<'Present' | 'Half Day' | ''>('');
   /** Remount time pickers after layout sync so Dialog autofocus cannot clear In Time. */
   const [pickerEpoch, setPickerEpoch] = useState(0);
 
@@ -43,8 +54,13 @@ export default function AttendanceDayEditDialog({
     if (!open) return;
     setInTime(day?.inTime || '');
     setOutTime(day?.outTime || '');
+    const existing =
+      day?.statusOverride === 'Present' || day?.statusOverride === 'Half Day'
+        ? day.statusOverride
+        : '';
+    setStatusChoice(lwhCorrection ? existing : '');
     setPickerEpoch((n) => n + 1);
-  }, [open, day?.attendanceId, day?.inTime, day?.outTime]);
+  }, [open, day?.attendanceId, day?.inTime, day?.outTime, day?.statusOverride, lwhCorrection]);
 
   const liveWorking = useMemo(
     () => liveAttendanceWorkDurationLabel(inTime, outTime),
@@ -60,11 +76,16 @@ export default function AttendanceDayEditDialog({
       workMinutes: undefined,
       workDurationLabel: liveWorking === '—' ? '' : liveWorking,
       hasMissingPunch: !(inTime && outTime),
+      statusOverride: lwhCorrection && statusChoice ? statusChoice : day.statusOverride,
     };
     return deriveAttendanceStatus(preview, dateIso, location);
-  }, [day, inTime, outTime, liveWorking, dateIso, location]);
+  }, [day, inTime, outTime, liveWorking, dateIso, location, lwhCorrection, statusChoice]);
 
-  const canSave = Boolean(day) && !readOnly && !saving;
+  const canSave =
+    Boolean(day) &&
+    !readOnly &&
+    !saving &&
+    (!lwhCorrection || statusChoice === 'Present' || statusChoice === 'Half Day');
 
   return (
     <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
@@ -79,7 +100,9 @@ export default function AttendanceDayEditDialog({
           <DialogTitle>Edit attendance — {dateIso}</DialogTitle>
           <DialogDescription>
             {day
-              ? `${day.employeeName} (${day.employeeCode}). Correct In/Out times using 24-hour HH:MM.`
+              ? lwhCorrection
+                ? `${day.employeeName} (${day.employeeCode}). Correct Less Working Hours to Half Day or Present.`
+                : `${day.employeeName} (${day.employeeCode}). Correct In/Out times using 24-hour HH:MM.`
               : 'No attendance record for this date.'}
           </DialogDescription>
         </DialogHeader>
@@ -93,7 +116,7 @@ export default function AttendanceDayEditDialog({
                 label="In Time"
                 value={inTime}
                 onChange={setInTime}
-                disabled={readOnly}
+                disabled={readOnly || lwhCorrection}
               />
               <TwentyFourHourTimeInput
                 key={`out-${day.attendanceId}-${pickerEpoch}`}
@@ -101,9 +124,28 @@ export default function AttendanceDayEditDialog({
                 label="Out Time"
                 value={outTime}
                 onChange={setOutTime}
-                disabled={readOnly}
+                disabled={readOnly || lwhCorrection}
               />
             </div>
+            {lwhCorrection ? (
+              <div className="space-y-2">
+                <Label htmlFor="att-edit-status">Attendance status</Label>
+                <select
+                  id="att-edit-status"
+                  className="border-input bg-background h-9 w-full rounded-md border px-2 text-sm"
+                  value={statusChoice}
+                  disabled={readOnly}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setStatusChoice(v === 'Present' || v === 'Half Day' ? v : '');
+                  }}
+                >
+                  <option value="">Select status…</option>
+                  <option value="Half Day">Half Day</option>
+                  <option value="Present">Present</option>
+                </select>
+              </div>
+            ) : null}
             <div className="text-sm text-muted-foreground space-y-1">
               <div>
                 Working:{' '}
@@ -118,8 +160,9 @@ export default function AttendanceDayEditDialog({
               ) : null}
             </div>
             <p className="text-xs text-muted-foreground">
-              Working duration updates as you edit. Minimum working-hour thresholds do not block
-              saving in Step 3.
+              {lwhCorrection
+                ? 'Saving applies the selected status for this employee and date only.'
+                : 'Working duration updates as you edit. Minimum working-hour thresholds do not block saving in Step 3.'}
             </p>
           </div>
         ) : (
@@ -137,7 +180,14 @@ export default function AttendanceDayEditDialog({
               type="button"
               className="bg-[#007BFF] hover:bg-[#0056b3]"
               disabled={!canSave}
-              onClick={() => onSave({ inTime, outTime })}
+              onClick={() => {
+                if (lwhCorrection) {
+                  if (statusChoice !== 'Present' && statusChoice !== 'Half Day') return;
+                  onSave({ inTime, outTime, statusOverride: statusChoice });
+                  return;
+                }
+                onSave({ inTime, outTime });
+              }}
             >
               {saving ? 'Saving…' : 'Save'}
             </Button>

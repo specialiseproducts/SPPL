@@ -791,6 +791,26 @@ export const updateAttendanceDay = async (attendanceId, body, authUser, effectiv
     throw badRequest('Invalid Out Time. Use HH:MM (24h) or h:mm AM/PM');
   }
 
+  const ALLOWED_STATUS_OVERRIDES = new Set(['Present', 'Half Day']);
+  let nextStatusOverride =
+    existing.statusOverride != null && String(existing.statusOverride).trim()
+      ? String(existing.statusOverride).trim()
+      : null;
+  if (body?.statusOverride !== undefined) {
+    if (body.statusOverride === null || body.statusOverride === '') {
+      nextStatusOverride = null;
+    } else {
+      const raw = String(body.statusOverride).trim();
+      if (!ALLOWED_STATUS_OVERRIDES.has(raw)) {
+        throw badRequest('statusOverride must be Present or Half Day');
+      }
+      nextStatusOverride = raw;
+    }
+  } else if (body?.inTime !== undefined || body?.outTime !== undefined) {
+    // Punch-only edits clear manual Review corrections so punch rules re-apply.
+    nextStatusOverride = null;
+  }
+
   const work = computeWorkFields(nextIn, nextOut, existing.originalWorkMinutes);
   const hasMissingPunch = isMissingPunchPair(nextIn, nextOut);
 
@@ -817,6 +837,7 @@ export const updateAttendanceDay = async (attendanceId, body, authUser, effectiv
     isCorrected: true,
     correctedBy: managerCode,
     correctedAt: now,
+    statusOverride: nextStatusOverride,
     ...leaveMeta,
   });
 

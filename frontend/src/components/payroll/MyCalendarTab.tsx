@@ -52,7 +52,12 @@ export default function MyCalendarTab() {
   const deleteIdRef = useRef<string | null>(null);
   const invalidate = useInvalidatePayrollQueries();
 
-  const leaveQuery = useMyLeaveRequestsQuery(view.year, view.month);
+  const leaveQuery = useMyLeaveRequestsQuery(
+    view.year,
+    view.month,
+    Boolean(myEmployeeCode),
+    myEmployeeCode,
+  );
   const attendanceQuery = useFinalizedAttendanceQuery(
     myEmployeeCode,
     view.year,

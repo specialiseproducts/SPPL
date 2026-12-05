@@ -125,8 +125,14 @@ export default function TeamCalendarTab({ moduleRole }: { moduleRole?: UserRole 
     canViewAllMappedEmployees,
   ]);
 
-  const leaveRequests = leaveQuery.data ?? [];
-  const attendanceDays = attendanceQuery.data ?? [];
+  // keepPreviousData can briefly show another employee's leave/attendance while switching —
+  // never render placeholder rows (avoids shared leave reasons on the same dates).
+  const leaveRequests =
+    leaveQuery.isPlaceholderData || !selectedEmployeeCode ? [] : (leaveQuery.data ?? []);
+  const attendanceDays =
+    attendanceQuery.isPlaceholderData || !selectedEmployeeCode
+      ? []
+      : (attendanceQuery.data ?? []);
 
   const attendanceByDate = useMemo(() => {
     const map = new Map<string, (typeof attendanceDays)[number]>();
@@ -209,7 +215,10 @@ export default function TeamCalendarTab({ moduleRole }: { moduleRole?: UserRole 
     isQueryColdLoading(mappingsQuery) ||
     isQueryColdLoading(employeesQuery) ||
     (Boolean(selectedEmployeeCode) &&
-      (isQueryColdLoading(leaveQuery) || isQueryColdLoading(attendanceQuery)));
+      (isQueryColdLoading(leaveQuery) ||
+        isQueryColdLoading(attendanceQuery) ||
+        leaveQuery.isPlaceholderData ||
+        attendanceQuery.isPlaceholderData));
 
   const monthSummary = useMemo(() => {
     if (isLoading || !selectedEmployeeCode) return null;
@@ -229,6 +238,11 @@ export default function TeamCalendarTab({ moduleRole }: { moduleRole?: UserRole 
     attendanceDays,
     leaveRequests,
   ]);
+
+  useEffect(() => {
+    // Close any leave detail opened for a previous employee when selection changes.
+    setDetailRequest(null);
+  }, [selectedEmployeeCode]);
 
   return (
     <div className="w-full space-y-3 pb-6">

@@ -1,5 +1,6 @@
 import type { PayrollAttendanceDay } from '../../types/payroll';
 import {
+  chipClassForAttendanceStatus,
   deriveAttendanceStatus,
   styleForAttendanceStatus,
 } from '../../utils/attendanceCalendarRules';
@@ -24,11 +25,12 @@ export default function FinalizedAttendanceDayChip({
 }: Props) {
   const status = deriveAttendanceStatus(day, dateIso, location);
   const style = styleForAttendanceStatus(status);
+  const chipClass = chipClassForAttendanceStatus(status);
   const showTimes = style.showTimes;
 
   return (
     <div
-      className={`rounded border border-slate-200 px-1.5 py-1 text-[10px] leading-snug text-slate-800 ${style.cellClassName}`}
+      className={`rounded border border-slate-200 px-1.5 py-1 text-[10px] leading-snug text-slate-800 ${chipClass}`}
       style={{ flex: compact ? '0 0 auto' : '1 1 0' }}
     >
       {showTimes ? (

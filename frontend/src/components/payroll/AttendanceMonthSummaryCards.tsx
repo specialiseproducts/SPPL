@@ -19,7 +19,7 @@ export default function AttendanceMonthSummaryCards({
 }: Props) {
   if (loading) {
     return (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
           <Card key={i} className="border-gray-200 bg-white p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Loading…</p>
@@ -39,7 +39,7 @@ export default function AttendanceMonthSummaryCards({
   }
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <Card className="border-gray-200 bg-white p-4 shadow-sm">
         <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
           Monthly Attendance

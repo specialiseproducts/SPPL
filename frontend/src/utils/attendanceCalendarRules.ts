@@ -39,7 +39,8 @@ export type AttendanceStatus =
   | 'Less Working Hours'
   | 'Extra Working';
 
-export type AttendanceDateRing = 'amber' | 'rose' | null;
+/** Date-number ring variants rendered by CalendarHolidayDayHeader. */
+export type AttendanceDateRing = 'unapproved' | 'lwh' | null;
 
 export type AttendanceCellStyle = {
   status: AttendanceStatus | null;
@@ -94,6 +95,12 @@ export function deriveAttendanceStatus(
   if (day.leaveComparison === 'approved_half') return 'Half Day';
   if (day.leaveComparison === 'unapproved_leave') return 'Unapproved Leave';
 
+  // Review-step manual correction (LWH → Half Day / Present) wins over punch-based status.
+  const override = String(day.statusOverride || '').trim();
+  if (override === 'Present' || override === 'Half Day') {
+    return override;
+  }
+
   const hasBothPunches = Boolean(day.inTime && day.outTime);
   const workMinutes = workMinutesOf(day);
   const hasActualWork = workMinutes != null && workMinutes > 0;
@@ -119,7 +126,11 @@ export function deriveAttendanceStatus(
   return 'Less Working Hours';
 }
 
-/** Step 4 Finalize visual treatment from Status. */
+/**
+ * Step 4 Finalize visual treatment from Status.
+ * cellClassName values are defined in styles/attendanceCalendar.css (compiled Tailwind
+ * does not include emerald/amber/rose utilities).
+ */
 export function styleForAttendanceStatus(
   status: AttendanceStatus | null,
 ): AttendanceCellStyle {
@@ -127,7 +138,7 @@ export function styleForAttendanceStatus(
     case 'Present':
       return {
         status,
-        cellClassName: 'bg-emerald-50',
+        cellClassName: 'att-cell-present',
         dateNumberRing: null,
         showTimes: true,
         encircleDate: false,
@@ -135,7 +146,7 @@ export function styleForAttendanceStatus(
     case 'Extra Working':
       return {
         status,
-        cellClassName: 'bg-emerald-200',
+        cellClassName: 'att-cell-extra-working',
         dateNumberRing: null,
         showTimes: true,
         encircleDate: false,
@@ -143,7 +154,7 @@ export function styleForAttendanceStatus(
     case 'Approved Leave':
       return {
         status,
-        cellClassName: 'bg-red-50',
+        cellClassName: 'att-cell-approved-leave',
         dateNumberRing: null,
         showTimes: true,
         encircleDate: false,
@@ -151,7 +162,7 @@ export function styleForAttendanceStatus(
     case 'Half Day':
       return {
         status,
-        cellClassName: 'bg-orange-50',
+        cellClassName: 'att-cell-half-day',
         dateNumberRing: null,
         showTimes: true,
         encircleDate: false,
@@ -159,23 +170,23 @@ export function styleForAttendanceStatus(
     case 'Unapproved Leave':
       return {
         status,
-        cellClassName: 'bg-amber-50',
-        dateNumberRing: 'amber',
+        cellClassName: 'att-cell-unapproved-leave',
+        dateNumberRing: 'unapproved',
         showTimes: true,
         encircleDate: true,
       };
     case 'Less Working Hours':
       return {
         status,
-        cellClassName: 'bg-rose-50',
-        dateNumberRing: 'rose',
+        cellClassName: 'att-cell-less-working-hours',
+        dateNumberRing: 'lwh',
         showTimes: true,
         encircleDate: true,
       };
     case 'Holiday':
       return {
         status,
-        cellClassName: 'bg-gray-50',
+        cellClassName: 'att-cell-holiday',
         dateNumberRing: null,
         showTimes: false,
         encircleDate: false,
@@ -188,6 +199,28 @@ export function styleForAttendanceStatus(
         showTimes: true,
         encircleDate: false,
       };
+  }
+}
+
+/** Chip fill classes for My / Team Calendar (same palette as Finalize cells). */
+export function chipClassForAttendanceStatus(status: AttendanceStatus | null): string {
+  switch (status) {
+    case 'Present':
+      return 'att-chip-present';
+    case 'Extra Working':
+      return 'att-chip-extra-working';
+    case 'Approved Leave':
+      return 'att-chip-approved-leave';
+    case 'Half Day':
+      return 'att-chip-half-day';
+    case 'Unapproved Leave':
+      return 'att-chip-unapproved-leave';
+    case 'Less Working Hours':
+      return 'att-chip-less-working-hours';
+    case 'Holiday':
+      return 'att-chip-holiday';
+    default:
+      return 'bg-white';
   }
 }
 
@@ -216,16 +249,35 @@ export function isLateArrivalInTime(inTime?: string | null): boolean {
 }
 
 /**
+ * True when a day qualifies for late-arrival counting/badge.
+ * Half Day is never late arrival, even when IN is after 10:30.
+ */
+export function isLateArrivalDay(
+  day: PayrollAttendanceDay | undefined,
+  dateIso?: string,
+  location?: string | null,
+): boolean {
+  if (!day) return false;
+  const iso = String(dateIso || day.attendanceDate || '').slice(0, 10);
+  if (!iso || !isLateArrivalInTime(day.inTime)) return false;
+  const status = deriveAttendanceStatus(day, iso, location);
+  if (status === 'Half Day') return false;
+  return true;
+}
+
+/**
  * Chronological late-arrival sequence for a month: date ISO → 1-based index.
  * Recalculate whenever day punches change (corrections included).
+ * Half Day dates are excluded from numbering and counts.
  */
 export function buildLateArrivalNumberByDate(
   days: PayrollAttendanceDay[],
+  location?: string | null,
 ): Map<string, number> {
   const lateDates = days
     .filter((day) => {
       const iso = String(day.attendanceDate || '').slice(0, 10);
-      return iso && isLateArrivalInTime(day.inTime);
+      return iso && isLateArrivalDay(day, iso, location);
     })
     .map((day) => String(day.attendanceDate).slice(0, 10))
     .sort((a, b) => a.localeCompare(b));
@@ -242,27 +294,30 @@ export function buildLateArrivalNumberByDate(
   return map;
 }
 
-/** Legend markers must mirror cellClassName / dateNumberRing used on the calendar. */
+/** Legend markers — CSS classes from styles/attendanceCalendar.css. */
 export const ATTENDANCE_STATUS_LEGEND: Array<{
   status: AttendanceStatus;
-  /** Filled swatch matching cell background */
-  swatchClass: string;
-  /** Optional date-number ring matching Finalize encircle */
-  ring?: 'amber' | 'rose';
+  /** Dot / ring symbol class for the legend */
+  symbolClass: string;
+  kind: 'dot' | 'ring';
 }> = [
-  { status: 'Present', swatchClass: 'bg-emerald-50 border-2 border-emerald-400' },
-  { status: 'Extra Working', swatchClass: 'bg-emerald-200 border-2 border-emerald-500' },
-  { status: 'Approved Leave', swatchClass: 'bg-red-50 border-2 border-red-400' },
-  { status: 'Half Day', swatchClass: 'bg-orange-50 border-2 border-orange-400' },
+  { status: 'Present', symbolClass: 'att-legend-dot att-legend-dot-present', kind: 'dot' },
+  { status: 'Extra Working', symbolClass: 'att-legend-dot att-legend-dot-extra', kind: 'dot' },
+  {
+    status: 'Approved Leave',
+    symbolClass: 'att-legend-dot att-legend-dot-approved-leave',
+    kind: 'dot',
+  },
+  { status: 'Half Day', symbolClass: 'att-legend-dot att-legend-dot-half-day', kind: 'dot' },
   {
     status: 'Unapproved Leave',
-    swatchClass: 'bg-amber-50 border-2 border-amber-500',
-    ring: 'amber',
+    symbolClass: 'att-legend-ring-unapproved',
+    kind: 'ring',
   },
   {
     status: 'Less Working Hours',
-    swatchClass: 'bg-rose-50 border-2 border-rose-500',
-    ring: 'rose',
+    symbolClass: 'att-legend-ring-lwh',
+    kind: 'ring',
   },
-  { status: 'Holiday', swatchClass: 'bg-gray-50 border-2 border-gray-400' },
+  { status: 'Holiday', symbolClass: 'att-legend-dot att-legend-dot-holiday', kind: 'dot' },
 ];

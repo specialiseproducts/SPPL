@@ -31,9 +31,15 @@ export function usePayrollTeamMappingsQuery(enabled = true) {
   });
 }
 
-export function useMyLeaveRequestsQuery(year: number, month: number, enabled = true) {
+export function useMyLeaveRequestsQuery(
+  year: number,
+  month: number,
+  enabled = true,
+  employeeCode = 'me',
+) {
+  const code = String(employeeCode || 'me').trim() || 'me';
   return useQuery({
-    queryKey: payrollQueryKeys.myLeaveRequests(year, month),
+    queryKey: payrollQueryKeys.myLeaveRequests(code, year, month),
     queryFn: () => fetchMyLeaveRequests({ year, month }),
     enabled: enabled && year > 0 && month >= 1 && month <= 12,
     ...queryDefaults.list,

@@ -32,6 +32,9 @@ import type { PayrollAttendanceDay } from '../../types/payroll';
 import TwentyFourHourTimeInput from './TwentyFourHourTimeInput';
 import AttendanceReviewCalendar from './AttendanceReviewCalendar';
 import AttendanceDayEditDialog from './AttendanceDayEditDialog';
+import AttendanceMonthSummaryCards from './AttendanceMonthSummaryCards';
+import { buildAttendanceMonthSummary } from '../../utils/attendanceMonthSummary';
+import { deriveAttendanceStatus } from '../../utils/attendanceCalendarRules';
 
 const MONTHS = [
   'January',
@@ -84,6 +87,7 @@ export default function AttendanceTab() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [editDialogDay, setEditDialogDay] = useState<PayrollAttendanceDay | null>(null);
   const [editDialogDate, setEditDialogDate] = useState<string | null>(null);
+  const [editDialogLwhMode, setEditDialogLwhMode] = useState(false);
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
   const leaveResolverRef = useRef<((proceed: boolean) => void) | null>(null);
   const resumedMonthKeyRef = useRef<string | null>(null);
@@ -151,6 +155,33 @@ export default function AttendanceTab() {
 
   const days = employeeQuery.data?.days ?? [];
   const employeeLocation = employeeQuery.data?.location ?? null;
+  const employeeLeaveRequests = useMemo(() => {
+    const approved = employeeQuery.data?.approvedLeave ?? [];
+    const pending = employeeQuery.data?.pendingLeave ?? [];
+    return [...approved, ...pending];
+  }, [employeeQuery.data?.approvedLeave, employeeQuery.data?.pendingLeave]);
+
+  const employeeMonthSummary = useMemo(() => {
+    if (!selectedEmployeeCode || !(step === 'review' || step === 'finalize')) return null;
+    if (isQueryColdLoading(employeeQuery) || employeeQuery.isPlaceholderData) return null;
+    return buildAttendanceMonthSummary({
+      year,
+      month,
+      location: employeeLocation,
+      attendanceDays: days,
+      leaveRequests: employeeLeaveRequests,
+      allowDraft: true,
+    });
+  }, [
+    selectedEmployeeCode,
+    step,
+    employeeQuery,
+    year,
+    month,
+    employeeLocation,
+    days,
+    employeeLeaveRequests,
+  ]);
 
   useEffect(() => {
     const next: Record<string, { inTime: string; outTime: string }> = {};
@@ -463,7 +494,11 @@ export default function AttendanceTab() {
 
   const saveDay = async (
     day: PayrollAttendanceDay,
-    override?: { inTime: string; outTime: string },
+    override?: {
+      inTime: string;
+      outTime: string;
+      statusOverride?: 'Present' | 'Half Day';
+    },
     options?: { silent?: boolean; skipRefresh?: boolean },
   ) => {
     const draft =
@@ -477,6 +512,9 @@ export default function AttendanceTab() {
       await updatePayrollAttendanceDay(day.attendanceId, {
         inTime: draft.inTime || null,
         outTime: draft.outTime || null,
+        ...(override?.statusOverride
+          ? { statusOverride: override.statusOverride }
+          : {}),
       });
       if (!options?.silent) toast.success('Attendance updated');
       baselineDraftsRef.current = {
@@ -723,39 +761,6 @@ export default function AttendanceTab() {
         </div>
       ) : null}
 
-      {monthData?.summary ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Card className="border-gray-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Employees</p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums text-[#212529]">
-              {monthData.summary.employeeCount}
-            </p>
-          </Card>
-          <Card className="border-gray-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Days</p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums text-[#212529]">
-              {monthData.summary.dayCount}
-            </p>
-          </Card>
-          <Card className="border-gray-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
-              Missing Punches
-            </p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums text-[#212529]">
-              {monthData.summary.missingPunchCount}
-            </p>
-          </Card>
-          <Card className="border-gray-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
-              Unapproved Leave Flags
-            </p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums text-[#212529]">
-              {monthData.summary.unapprovedLeaveCount}
-            </p>
-          </Card>
-        </div>
-      ) : null}
-
       {step === 'upload' ? (
         <Card className="space-y-4 border-gray-200 p-4">
           <div>
@@ -962,49 +967,70 @@ export default function AttendanceTab() {
           {!employees.length ? (
             <p className="text-sm text-muted-foreground">Import a month first.</p>
           ) : (
-            <AttendanceReviewCalendar
-              year={year}
-              month={month}
-              location={employeeLocation}
-              days={days}
-              loading={isQueryColdLoading(employeeQuery)}
-              mode={step === 'finalize' ? 'finalize' : 'review'}
-              onViewChange={(next) => {
-                void changeMonthYear(next);
-              }}
-              onDayDoubleClick={
-                step === 'review' && !isFinalized
-                  ? (day, dateIso) => {
-                      if (!day) {
-                        toast.message(`No attendance record for ${dateIso}`);
-                        return;
+            <div className="space-y-3">
+              <AttendanceMonthSummaryCards
+                summary={employeeMonthSummary}
+                loading={
+                  Boolean(selectedEmployeeCode) &&
+                  (isQueryColdLoading(employeeQuery) || employeeQuery.isPlaceholderData)
+                }
+                emptyHint={
+                  selectedEmployeeCode
+                    ? 'No attendance records are available for this employee and month yet.'
+                    : 'Select an employee to view monthly attendance summaries.'
+                }
+              />
+              <AttendanceReviewCalendar
+                year={year}
+                month={month}
+                location={employeeLocation}
+                days={days}
+                loading={
+                  isQueryColdLoading(employeeQuery) || employeeQuery.isPlaceholderData
+                }
+                mode={step === 'finalize' ? 'finalize' : 'review'}
+                onViewChange={(next) => {
+                  void changeMonthYear(next);
+                }}
+                onDayDoubleClick={
+                  step === 'review' && !isFinalized
+                    ? (day, dateIso) => {
+                        if (!day) return;
+                        const status = deriveAttendanceStatus(
+                          day,
+                          dateIso,
+                          employeeLocation,
+                        );
+                        // Step 3 Review: only Less Working Hours can open status correction.
+                        if (status !== 'Less Working Hours') return;
+                        setEditDialogDay(day);
+                        setEditDialogDate(dateIso);
+                        setEditDialogLwhMode(true);
                       }
-                      setEditDialogDay(day);
-                      setEditDialogDate(dateIso);
-                    }
-                  : undefined
-              }
-              trailingControls={
-                <select
-                  className="border-input bg-background h-9 min-w-[14rem] rounded-md border px-2 text-sm"
-                  value={selectedEmployeeCode}
-                  onChange={(e) => {
-                    const code = e.target.value;
-                    setSelectedEmployeeCode(code);
-                    markEmployeeReviewed(code);
-                  }}
-                  disabled={!employees.length}
-                  aria-label="Employee"
-                >
-                  {employees.map((e) => (
-                    <option key={e.employeeCode} value={e.employeeCode}>
-                      {e.employeeName} ({e.employeeCode})
-                      {reviewedEmployeeCodes.includes(e.employeeCode) ? ' ✓' : ''}
-                    </option>
-                  ))}
-                </select>
-              }
-            />
+                    : undefined
+                }
+                trailingControls={
+                  <select
+                    className="border-input bg-background h-9 min-w-[14rem] rounded-md border px-2 text-sm"
+                    value={selectedEmployeeCode}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      setSelectedEmployeeCode(code);
+                      markEmployeeReviewed(code);
+                    }}
+                    disabled={!employees.length}
+                    aria-label="Employee"
+                  >
+                    {employees.map((e) => (
+                      <option key={e.employeeCode} value={e.employeeCode}>
+                        {e.employeeName} ({e.employeeCode})
+                        {reviewedEmployeeCodes.includes(e.employeeCode) ? ' ✓' : ''}
+                      </option>
+                    ))}
+                  </select>
+                }
+              />
+            </div>
           )}
 
           {step === 'finalize' ? (
@@ -1040,16 +1066,20 @@ export default function AttendanceTab() {
         dateIso={editDialogDate || ''}
         location={employeeLocation}
         readOnly={isFinalized}
+        lwhCorrection={editDialogLwhMode}
         saving={Boolean(editDialogDay && savingId === editDialogDay.attendanceId)}
         onClose={() => {
           setEditDialogDay(null);
           setEditDialogDate(null);
+          setEditDialogLwhMode(false);
         }}
-        onSave={(times) => {
+        onSave={(payload) => {
           if (!editDialogDay) return;
-          void saveDay(editDialogDay, times).then(() => {
+          void saveDay(editDialogDay, payload).then((ok) => {
+            if (!ok) return;
             setEditDialogDay(null);
             setEditDialogDate(null);
+            setEditDialogLwhMode(false);
           });
         }}
       />

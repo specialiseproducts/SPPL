@@ -53,8 +53,9 @@ function leaveDatesInMonth(
 }
 
 /**
- * Build summary for a selected employee/month from finalized attendance + leave rows.
- * Returns null when there is no finalized attendance to summarize.
+ * Build summary for a selected employee/month from attendance + leave rows.
+ * By default only Finalized days are counted (My / Team Calendar).
+ * Pass `allowDraft: true` for Attendance Review/Finalize employee previews.
  */
 export function buildAttendanceMonthSummary(options: {
   year: number;
@@ -62,16 +63,19 @@ export function buildAttendanceMonthSummary(options: {
   location?: string | null;
   attendanceDays: PayrollAttendanceDay[];
   leaveRequests: PayrollLeaveRequest[];
+  /** When true, include Draft/non-finalized days (Attendance workflow). */
+  allowDraft?: boolean;
 }): AttendanceMonthSummary | null {
-  const { year, month, location, attendanceDays, leaveRequests } = options;
+  const { year, month, location, attendanceDays, leaveRequests, allowDraft = false } = options;
 
-  const finalizedDays = (attendanceDays || []).filter(
-    (day) => String(day.monthStatus || '').trim() === 'Finalized',
-  );
-  if (finalizedDays.length === 0) return null;
+  const scopedDays = (attendanceDays || []).filter((day) => {
+    if (allowDraft) return Boolean(String(day.attendanceDate || '').trim());
+    return String(day.monthStatus || '').trim() === 'Finalized';
+  });
+  if (scopedDays.length === 0) return null;
 
   const byDate = new Map<string, PayrollAttendanceDay>();
-  for (const day of finalizedDays) {
+  for (const day of scopedDays) {
     const key = String(day.attendanceDate || '').slice(0, 10);
     if (key) byDate.set(key, day);
   }
@@ -146,7 +150,7 @@ export function buildAttendanceMonthSummary(options: {
     if (status === 'Unapproved Leave') unapprovedFull.add(iso);
   }
 
-  const lateInTimeDays = buildLateArrivalNumberByDate(finalizedDays).size;
+  const lateInTimeDays = buildLateArrivalNumberByDate(scopedDays, location).size;
 
   return {
     totalWorkingDays,

@@ -275,7 +275,11 @@ export async function fetchAttendanceEmployeeMonth(params: {
 
 export async function updatePayrollAttendanceDay(
   attendanceId: string,
-  body: { inTime?: string | null; outTime?: string | null },
+  body: {
+    inTime?: string | null;
+    outTime?: string | null;
+    statusOverride?: 'Present' | 'Half Day' | null;
+  },
 ): Promise<{ day: PayrollAttendanceDay }> {
   const res = (await apiFetch(
     `/api/payroll/attendance/days/${encodeURIComponent(attendanceId)}`,
